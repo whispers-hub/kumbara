@@ -1,0 +1,131 @@
+import { useState } from 'react'
+import { ChevronRight, Plus } from 'lucide-react'
+import { db } from '../../db'
+import { useData } from '../../data'
+import { useActions } from '../../actions'
+import { KIND_ICON, KIND_LABEL } from '../../icons'
+import type { Account, AccountKind } from '../../types'
+import { cx, uid } from '../../lib/util'
+import { Field, Page, Segmented, Sheet, Toggle, inputClass } from '../../components/ui'
+
+export function AccountsPage({ onBack }: { onBack: () => void }) {
+  const { accounts } = useData()
+  const [edit, setEdit] = useState<Account | 'new' | null>(null)
+  return (
+    <Page
+      title="Hesaplar ve kartlar"
+      onBack={onBack}
+      right={
+        <button type="button" onClick={() => setEdit('new')} aria-label="Hesap ekle" className="grid size-10 place-items-center rounded-full text-primary active:bg-surface-2">
+          <Plus />
+        </button>
+      }
+    >
+      <p className="text-sm text-muted">
+        Harcamaları hangi kart ya da hesapla yaptığınızı seçersiniz. Kredi kartına son ödeme günü girersen özet ekranında hatırlatılır.
+      </p>
+      <div className="mt-3 divide-y divide-line/70 overflow-hidden rounded-2xl border border-line/60 bg-surface">
+        {accounts.map((a) => {
+          const Icon = KIND_ICON[a.kind]
+          return (
+            <button key={a.id} type="button" onClick={() => setEdit(a)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2">
+              <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
+                <Icon size={20} />
+              </span>
+              <span className="min-w-0 flex-1">
+                <span className={cx('block truncate font-medium', a.hidden && 'text-muted line-through')}>{a.name}</span>
+                <span className="block text-xs text-muted">
+                  {KIND_LABEL[a.kind]}
+                  {a.kind === 'credit' && a.dueDay ? ` · son ödeme ayın ${a.dueDay}’i` : ''}
+                </span>
+              </span>
+              <ChevronRight size={18} className="text-muted" />
+            </button>
+          )
+        })}
+      </div>
+      {edit && <AccountSheet acc={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
+    </Page>
+  )
+}
+
+function DaySelect({ value, onChange }: { value?: number; onChange: (v?: number) => void }) {
+  return (
+    <select value={value ?? ''} onChange={(e) => onChange(e.target.value ? Number(e.target.value) : undefined)} className={inputClass}>
+      <option value="">—</option>
+      {Array.from({ length: 31 }, (_, i) => i + 1).map((d) => (
+        <option key={d} value={d}>
+          {d}
+        </option>
+      ))}
+    </select>
+  )
+}
+
+function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) {
+  const { accounts } = useData()
+  const { toast } = useActions()
+  const [name, setName] = useState(acc?.name ?? '')
+  const [kind, setKind] = useState<AccountKind>(acc?.kind ?? 'credit')
+  const [cutoffDay, setCutoffDay] = useState(acc?.cutoffDay)
+  const [dueDay, setDueDay] = useState(acc?.dueDay)
+  const [hidden, setHidden] = useState(!!acc?.hidden)
+  const [error, setError] = useState('')
+  const visibleCount = accounts.filter((a) => !a.hidden).length
+
+  async function save() {
+    if (!name.trim()) return setError('Bir ad yaz (ör. Bonus Kart)')
+    if (hidden && !acc?.hidden && visibleCount <= 1) return setError('En az bir hesap görünür kalmalı')
+    await db.accounts.put({
+      id: acc?.id ?? uid(),
+      name: name.trim(),
+      kind,
+      order: acc?.order ?? Math.max(0, ...accounts.map((a) => a.order)) + 1,
+      cutoffDay: kind === 'credit' ? cutoffDay : undefined,
+      dueDay: kind === 'credit' ? dueDay : undefined,
+      hidden: hidden || undefined,
+    })
+    toast('Kaydedildi')
+    onClose()
+  }
+
+  return (
+    <Sheet title={acc ? 'Hesabı düzenle' : 'Yeni hesap / kart'} onClose={onClose}>
+      <div className="space-y-4 pt-2">
+        <Field label="Ad">
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder="ör. Bonus Kart" className={inputClass} maxLength={30} />
+        </Field>
+        <Field label="Türü">
+          <Segmented
+            value={kind}
+            onChange={setKind}
+            options={(['cash', 'debit', 'credit'] as AccountKind[]).map((k) => ({ value: k, label: KIND_LABEL[k] }))}
+          />
+        </Field>
+        {kind === 'credit' && (
+          <div className="grid grid-cols-2 gap-3">
+            <Field label="Hesap kesim günü">
+              <DaySelect value={cutoffDay} onChange={setCutoffDay} />
+            </Field>
+            <Field label="Son ödeme günü">
+              <DaySelect value={dueDay} onChange={setDueDay} />
+            </Field>
+          </div>
+        )}
+        {acc && (
+          <div className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2.5">
+            <span className="text-sm">
+              <span className="block font-medium">Listede gizle</span>
+              <span className="text-xs text-muted">Eski kayıtlar silinmez.</span>
+            </span>
+            <Toggle checked={hidden} onChange={setHidden} label="Listede gizle" />
+          </div>
+        )}
+        {error && <p className="text-sm font-medium text-expense">{error}</p>}
+        <button type="button" onClick={() => void save()} className="btn btn-primary w-full">
+          Kaydet
+        </button>
+      </div>
+    </Sheet>
+  )
+}

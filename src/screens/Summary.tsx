@@ -1,0 +1,304 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { ArrowDownLeft, ArrowUpRight, ChevronRight, CreditCard, Layers, PiggyBank, Plus, ShieldAlert, Smartphone, X } from 'lucide-react'
+import { db, setSetting } from '../db'
+import { useData } from '../data'
+import { useActions } from '../actions'
+import { PERSON_COLORS } from '../defaults'
+import type { Person, TxType } from '../types'
+import { useMonthEntries } from '../lib/hooks'
+import { summarize } from '../lib/month'
+import { addMonths, currentMonth, dateInMonth, daysBetween, monthLabel, monthOfTime, shortDate, todayStr } from '../lib/dates'
+import { formatTL } from '../lib/money'
+import { cx, sum } from '../lib/util'
+import { isStandalone } from '../lib/install'
+import { Card, CatBadge, Donut, EmptyState, MonthSwitcher, ProgressBar, ScreenHeader } from '../components/ui'
+import { EntryRow } from '../components/EntryRow'
+
+const DAY_MS = 86_400_000
+
+function budgetColor(spent: number, budget: number) {
+  const r = spent / budget
+  return r >= 1 ? 'var(--expense)' : r >= 0.8 ? 'var(--warn)' : 'var(--income)'
+}
+
+const pct = (v: number, total: number) => (total > 0 ? Math.round((v / total) * 100) : 0)
+
+export function Summary({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
+  const { categories, accounts, catMap, names, settings } = useData()
+  const { openAdd, goTab } = useActions()
+  const entries = useMonthEntries(month)
+  const prevEntries = useMonthEntries(addMonths(month, -1))
+  const recurring = useLiveQuery(() => db.recurring.toArray(), [])
+  const paid = useLiveQuery(() => db.transactions.where('recurringMonth').equals(month).toArray(), [month])
+  const recordCount = useLiveQuery(async () => (await db.transactions.count()) + (await db.installments.count()), [])
+
+  const header = (
+    <ScreenHeader
+      title={
+        <span className="flex items-center gap-2">
+          <PiggyBank size={24} className="text-primary" />
+          Kumbara
+        </span>
+      }
+      right={<MonthSwitcher month={month} onChange={setMonth} />}
+    />
+  )
+  if (!entries || !prevEntries || !recurring || !paid || recordCount === undefined) return header
+
+  const s = summarize(entries)
+  const prev = summarize(prevEntries)
+  const today = todayStr()
+  const cur = currentMonth()
+  const paidIds = new Set(paid.map((t) => t.recurringId))
+  const pending = recurring
+    .filter((r) => r.active && !paidIds.has(r.id) && monthOfTime(r.createdAt) <= month)
+    .sort((a, b) => a.day - b.day)
+  const projected = s.net + sum(pending.map((r) => (r.type === 'income' ? r.amount : -r.amount)))
+  const todayDay = Number(today.slice(8))
+  const dueCards = month === cur ? accounts.filter((a) => !a.hidden && a.kind === 'credit' && a.dueDay && a.dueDay >= todayDay) : []
+  const cardSpend = (id: string) => sum(entries.filter((e) => e.accountId === id && e.type === 'expense').map((e) => e.amount))
+
+  const catRows = categories
+    .filter((c) => c.type === 'expense')
+    .map((c) => ({ cat: c, spent: s.byCategory.get(c.id) ?? 0 }))
+    .filter((r) => r.spent > 0 || (!!r.cat.budget && !r.cat.hidden))
+    .sort((a, b) => b.spent - a.spent || a.cat.order - b.cat.order)
+  const top = catRows.filter((r) => r.spent > 0).slice(0, 5)
+  const rest = s.expense - sum(top.map((r) => r.spent))
+  const segments = [...top.map((r) => ({ value: r.spent, color: r.cat.color })), { value: Math.max(rest, 0), color: '#94a3b8' }]
+
+  const lastBackup = typeof settings.lastBackupAt === 'number' ? settings.lastBackupAt : 0
+  const showBackup = recordCount >= 15 && Date.now() - lastBackup > 30 * DAY_MS
+  const showInstall = !isStandalone() && !settings.installHintDismissed
+
+  function dueText(day: number, type: TxType = 'expense') {
+    const date = dateInMonth(month, day)
+    if (month < cur) return { text: type === 'income' ? 'Alınmadı' : 'Ödenmedi', warn: true }
+    if (month > cur) return { text: shortDate(date), warn: false }
+    const diff = daysBetween(today, date)
+    if (diff === 0) return { text: 'Bugün', warn: true }
+    if (diff > 0) return { text: `${shortDate(date)} · ${diff} gün kaldı`, warn: diff <= 3 }
+    return { text: `${shortDate(date)} · ${-diff} gün geçti`, warn: true }
+  }
+
+  return (
+    <>
+      {header}
+      <div className="mx-auto max-w-md space-y-3 px-4 pb-32 pt-1">
+        <section
+          className="relative overflow-hidden rounded-3xl p-5 text-white shadow-lg shadow-teal-900/20"
+          style={{ background: 'linear-gradient(140deg, #0f766e 0%, #115e59 55%, #134e4a 100%)' }}
+        >
+          <div className="pointer-events-none absolute -right-12 -top-12 size-44 rounded-full bg-white/10" />
+          <div className="pointer-events-none absolute -bottom-16 right-10 size-32 rounded-full bg-white/5" />
+          <div className="relative">
+            <div className="text-sm text-white/75">{month === cur ? 'Bu ay kalan' : `${monthLabel(month)} bakiyesi`}</div>
+            <div className="mt-1 text-[2.5rem] font-bold leading-tight tracking-tight tabular-nums">{formatTL(s.net)}</div>
+            <div className="mt-4 grid grid-cols-2 gap-2">
+              <div className="rounded-2xl bg-white/10 p-3">
+                <div className="flex items-center gap-1 text-xs text-white/75">
+                  <ArrowDownLeft size={14} />
+                  Gelir
+                </div>
+                <div className="mt-0.5 truncate text-lg font-semibold tabular-nums">{formatTL(s.income)}</div>
+              </div>
+              <div className="rounded-2xl bg-white/10 p-3">
+                <div className="flex items-center gap-1 text-xs text-white/75">
+                  <ArrowUpRight size={14} />
+                  Gider
+                </div>
+                <div className="mt-0.5 truncate text-lg font-semibold tabular-nums">{formatTL(s.expense)}</div>
+              </div>
+            </div>
+            <div className="mt-3 flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-white/75">
+              <span>Geçen ay gider: {formatTL(prev.expense)}</span>
+              {pending.length > 0 && (
+                <span>
+                  Bekleyenlerle: <b className="text-white">{formatTL(projected)}</b>
+                </span>
+              )}
+            </div>
+          </div>
+        </section>
+
+        {showInstall && (
+          <div className="flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/10 p-3">
+            <Smartphone size={22} className="shrink-0 text-primary" />
+            <button type="button" className="min-w-0 flex-1 text-left text-sm" onClick={() => goTab('more', 'install')}>
+              <b>Telefona kur:</b> ana ekrandan uygulama gibi açılsın, internetsiz çalışsın.
+            </button>
+            <button type="button" aria-label="Gizle" onClick={() => setSetting('installHintDismissed', true)} className="grid size-8 shrink-0 place-items-center rounded-full text-muted">
+              <X size={16} />
+            </button>
+          </div>
+        )}
+
+        {showBackup && (
+          <button type="button" onClick={() => goTab('more', 'backup')} className="flex w-full items-center gap-3 rounded-2xl border border-warn/40 bg-warn/10 p-3 text-left">
+            <ShieldAlert size={22} className="shrink-0 text-warn" />
+            <span className="min-w-0 flex-1 text-sm">
+              <b>Yedek al:</b> veriler yalnızca bu telefonda.{' '}
+              {lastBackup ? `Son yedek ${Math.floor((Date.now() - lastBackup) / DAY_MS)} gün önce.` : 'Henüz hiç yedek alınmadı.'}
+            </span>
+            <ChevronRight size={18} className="shrink-0 text-muted" />
+          </button>
+        )}
+
+        {(pending.length > 0 || dueCards.length > 0) && (
+          <Card title="Bekleyenler" padded={false}>
+            {pending.map((r) => {
+              const d = dueText(r.day, r.type)
+              return (
+                <div key={r.id} className="flex items-center gap-3 px-4 py-3">
+                  <CatBadge cat={catMap.get(r.categoryId)} />
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{r.title}</div>
+                    <div className={cx('text-xs', d.warn ? 'font-medium text-warn' : 'text-muted')}>{d.text}</div>
+                  </div>
+                  <div className={cx('text-sm font-semibold tabular-nums', r.type === 'income' && 'text-income')}>{formatTL(r.amount)}</div>
+                  <button
+                    type="button"
+                    onClick={() => openAdd({ kind: 'recurring', rec: r, month })}
+                    className={cx('rounded-full px-3 py-1.5 text-xs font-semibold active:scale-95', r.type === 'income' ? 'bg-income text-white' : 'bg-primary text-primary-fg')}
+                  >
+                    {r.type === 'income' ? 'Geldi' : 'Öde'}
+                  </button>
+                </div>
+              )
+            })}
+            {dueCards.map((a) => (
+              <div key={a.id} className="flex items-center gap-3 px-4 py-3">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">
+                  <CreditCard size={20} />
+                </span>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{a.name} son ödeme</div>
+                  <div className={cx('text-xs', dueText(a.dueDay!).warn ? 'font-medium text-warn' : 'text-muted')}>{dueText(a.dueDay!).text}</div>
+                </div>
+                <div className="text-right text-[11px] text-muted">
+                  bu ay harcanan
+                  <div className="text-sm font-semibold text-fg tabular-nums">{formatTL(cardSpend(a.id))}</div>
+                </div>
+              </div>
+            ))}
+          </Card>
+        )}
+
+        {s.installment > 0 && (
+          <button type="button" onClick={() => goTab('inst')} className="flex w-full items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4 text-left transition active:scale-[.99]">
+            <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
+              <Layers size={20} />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">Bu ayın taksitleri</span>
+              <span className="block text-xs text-muted">{s.installmentCount} taksit giderlere dahil</span>
+            </span>
+            <span className="font-semibold tabular-nums">{formatTL(s.installment)}</span>
+            <ChevronRight size={18} className="shrink-0 text-muted" />
+          </button>
+        )}
+
+        <Card title="Harcamalar">
+          {catRows.length === 0 ? (
+            <EmptyState
+              title={month === cur ? 'Bu ay henüz gider yok' : 'Bu ayda gider yok'}
+              text="Ortadaki + düğmesiyle ilk harcamanı ekle."
+              action={
+                <button type="button" onClick={() => openAdd({ kind: 'new' })} className="btn btn-primary">
+                  <Plus size={18} />
+                  Harcama ekle
+                </button>
+              }
+            />
+          ) : (
+            <>
+              {s.expense > 0 && (
+                <div className="flex items-center gap-4 pb-3">
+                  <Donut segments={segments}>
+                    <div>
+                      <div className="text-[11px] text-muted">Toplam</div>
+                      <div className="text-sm font-bold tabular-nums">{formatTL(s.expense)}</div>
+                    </div>
+                  </Donut>
+                  <ul className="min-w-0 flex-1 space-y-1.5">
+                    {top.map((r) => (
+                      <li key={r.cat.id} className="flex items-center gap-2 text-sm">
+                        <span className="size-2.5 shrink-0 rounded-full" style={{ background: r.cat.color }} />
+                        <span className="min-w-0 flex-1 truncate">{r.cat.name}</span>
+                        <span className="tabular-nums text-muted">%{pct(r.spent, s.expense)}</span>
+                      </li>
+                    ))}
+                    {rest > 0 && (
+                      <li className="flex items-center gap-2 text-sm">
+                        <span className="size-2.5 shrink-0 rounded-full bg-[#94a3b8]" />
+                        <span className="min-w-0 flex-1 truncate">Diğerleri</span>
+                        <span className="tabular-nums text-muted">%{pct(rest, s.expense)}</span>
+                      </li>
+                    )}
+                  </ul>
+                </div>
+              )}
+              <ul className="divide-y divide-line/70">
+                {catRows.map((r) => {
+                  const budget = r.cat.budget
+                  return (
+                    <li key={r.cat.id} className="py-2.5">
+                      <div className="flex items-center gap-3">
+                        <CatBadge cat={r.cat} size={34} />
+                        <span className="min-w-0 flex-1 truncate text-sm font-medium">{r.cat.name}</span>
+                        <span className="text-sm font-semibold tabular-nums">{formatTL(r.spent)}</span>
+                      </div>
+                      {budget ? (
+                        <div className="mt-1.5 pl-[46px]">
+                          <ProgressBar value={r.spent} max={budget} color={budgetColor(r.spent, budget)} />
+                          <div className="mt-1 flex justify-between text-[11px] text-muted">
+                            <span>Bütçe {formatTL(budget)}</span>
+                            <span className={cx(r.spent > budget && 'font-semibold text-expense')}>
+                              {r.spent > budget ? `${formatTL(r.spent - budget)} aşıldı` : `${formatTL(budget - r.spent)} kaldı`}
+                            </span>
+                          </div>
+                        </div>
+                      ) : null}
+                    </li>
+                  )
+                })}
+              </ul>
+            </>
+          )}
+        </Card>
+
+        {s.expense > 0 && (
+          <Card title="Kim harcadı">
+            <div className="space-y-3">
+              {(['me', 'spouse', 'shared'] as Person[]).map((p) => (
+                <div key={p}>
+                  <div className="flex justify-between text-sm">
+                    <span>{names[p]}</span>
+                    <span className="font-medium tabular-nums">
+                      {formatTL(s.byPerson[p])} <span className="text-xs text-muted">%{pct(s.byPerson[p], s.expense)}</span>
+                    </span>
+                  </div>
+                  <ProgressBar value={s.byPerson[p]} max={s.expense} color={PERSON_COLORS[p]} className="mt-1" />
+                </div>
+              ))}
+            </div>
+          </Card>
+        )}
+
+        <Card
+          title="Son hareketler"
+          padded={false}
+          action={
+            entries.length > 5 ? (
+              <button type="button" onClick={() => goTab('tx')} className="text-sm font-semibold text-primary">
+                Tümü
+              </button>
+            ) : undefined
+          }
+        >
+          {entries.length === 0 ? <p className="px-4 pb-3 text-sm text-muted">Bu ay kayıt yok.</p> : entries.slice(0, 5).map((e) => <EntryRow key={e.key} e={e} />)}
+        </Card>
+      </div>
+    </>
+  )
+}
