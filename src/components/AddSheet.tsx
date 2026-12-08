@@ -235,6 +235,18 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
         </div>
       </div>
 
+      {isInstallment && (
+        <input
+          value={note}
+          maxLength={80}
+          onChange={(e) => setNote(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+          aria-label="Taksit adı"
+          placeholder="Taksit adı: ör. Buzdolabı, Tatil"
+          className="mb-2.5 w-full rounded-xl border border-line bg-surface-2 px-3 py-2 text-base font-medium outline-none focus:border-primary"
+        />
+      )}
+
       <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-3">
         <label className="relative flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-sm font-medium">
           <Calendar size={15} />
@@ -265,12 +277,14 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
             {isInstallment ? `${count} taksit` : 'Peşin'}
           </Chip>
         )}
-        <Chip icon={StickyNote} active={panel === 'note' || !!note} onClick={() => setPanel(panel === 'note' ? 'cat' : 'note')}>
-          <span className="max-w-28 truncate">{note || 'Not'}</span>
-        </Chip>
+        {!isInstallment && (
+          <Chip icon={StickyNote} active={panel === 'note' || !!note} onClick={() => setPanel(panel === 'note' ? 'cat' : 'note')}>
+            <span className="max-w-28 truncate">{note || 'Not'}</span>
+          </Chip>
+        )}
       </div>
 
-      <div className="h-[clamp(150px,27dvh,224px)] overflow-y-auto overscroll-contain">
+      <div className={cx('overflow-y-auto overscroll-contain', isInstallment ? 'h-[clamp(120px,20dvh,180px)]' : 'h-[clamp(150px,27dvh,224px)]')}>
         {panel === 'cat' && picks.length > 0 && (
           <div className="no-scrollbar -mx-4 mb-1 flex gap-1.5 overflow-x-auto px-4 pb-1">
             {picks.map((p) => {

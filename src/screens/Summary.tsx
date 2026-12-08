@@ -166,13 +166,17 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
         {(pending.length > 0 || dueCards.length > 0 || cardRows.length > 0) && (
           <Card title="Bekleyenler" padded={false}>
             {pending.map((r) => {
-              const d = dueText(r.day, r.type)
+              const date = dateInMonth(month, r.day)
+              const auto = !!r.autoFrom && date >= today && date >= r.autoFrom && !(r.lastAuto && r.lastAuto >= month)
+              const d = auto ? { text: `${shortDate(date)} · otomatik`, warn: false } : dueText(r.day, r.type)
               return (
                 <div key={r.id} className="flex items-center gap-3 px-4 py-3">
                   <CatBadge cat={catMap.get(r.categoryId)} />
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{r.title}</div>
-                    <div className={cx('text-xs', d.warn ? 'font-medium text-warn' : 'text-muted')}>{d.text}</div>
+                    <div className={cx('truncate text-xs', d.warn ? 'font-medium text-warn' : 'text-muted')}>
+                      {d.text}
+                    </div>
                   </div>
                   <div className={cx('text-sm font-semibold tabular-nums', r.type === 'income' && 'text-income')}>{formatTL(r.amount)}</div>
                   <button
@@ -234,7 +238,12 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
             </span>
             <span className="min-w-0 flex-1">
               <span className="block font-medium">Bu ayın taksitleri</span>
-              <span className="block text-xs text-muted">{s.installmentCount} taksit giderlere dahil</span>
+              <span className="block truncate text-xs text-muted">
+                {entries
+                  .filter((e) => e.inst)
+                  .map((e) => e.note)
+                  .join(', ')}
+              </span>
             </span>
             <span className="font-semibold tabular-nums">{formatTL(s.installment)}</span>
             <ChevronRight size={18} className="shrink-0 text-muted" />

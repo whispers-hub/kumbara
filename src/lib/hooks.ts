@@ -1,9 +1,12 @@
+import { useEffect, useRef, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db } from '../db'
 import type { Account } from '../types'
-import { addDays, addMonths, todayStr } from './dates'
+import { addDays, addMonths, dateInMonth, todayStr } from './dates'
 import { buildEntries, buildRangeEntries } from './month'
+import { autoMonths } from './recurring'
 import { hasStatement, lastClosedMonth, statementOf, statementTotal, type Statement } from './statement'
+import { uid } from './util'
 
 /** Ayın kayıtları ve o aya düşen taksitler; veri değişince kendiliğinden yenilenir. */
 export function useMonthEntries(month: string) {
@@ -56,6 +59,56 @@ export function useCardStatuses(accounts: Account[], today: string) {
       }
     })
   }, [key, today])
+}
+
+/** Günü gelen otomatik düzenli ödemeleri kayda geçirir; kaydedilenlerin adlarını döner. */
+export async function runAutoRecurring(today: string): Promise<string[]> {
+  return db.transaction('rw', db.recurring, db.transactions, async () => {
+    const titles: string[] = []
+    for (const r of await db.recurring.toArray()) {
+      const months = autoMonths(r, today)
+      if (!months.length) continue
+      for (const m of months) {
+        const done = await db.transactions.where('recurringMonth').equals(m).filter((t) => t.recurringId === r.id).count()
+        if (done) continue
+        await db.transactions.add({
+          id: uid(),
+          type: r.type,
+          amount: r.amount,
+          categoryId: r.categoryId,
+          accountId: r.accountId,
+          person: r.person,
+          date: dateInMonth(m, r.day),
+          note: r.title,
+          createdAt: Date.now(),
+          recurringId: r.id,
+          recurringMonth: m,
+        })
+        titles.push(r.title)
+      }
+      await db.recurring.update(r.id, { lastAuto: months[months.length - 1] })
+    }
+    return titles
+  })
+}
+
+/** Uygulama açıldığında, öne geldiğinde ve düzenli ödemeler değiştiğinde otomatik kayıtları işler. */
+export function useAutoRecurring(notify: (titles: string[]) => void) {
+  const recs = useLiveQuery(() => db.recurring.toArray(), [])
+  const [today, setToday] = useState(todayStr)
+  const notifyRef = useRef(notify)
+  notifyRef.current = notify
+
+  useEffect(() => {
+    const onVisible = () => document.visibilityState === 'visible' && setToday(todayStr())
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+
+  useEffect(() => {
+    if (!recs?.some((r) => autoMonths(r, today).length)) return
+    void runAutoRecurring(today).then((titles) => titles.length && notifyRef.current(titles))
+  }, [recs, today])
 }
 
 /** Hızlı kayıt için şablonlar ve son bir yılın kayıtları (sık girilenler ve not önerileri). */

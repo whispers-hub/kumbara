@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeftRight, Ellipsis, House, Layers, Plus, type LucideIcon } from 'lucide-react'
 import { ActionsContext, type Actions, type AddInit, type MoreView, type Tab } from './actions'
 import { currentMonth } from './lib/dates'
+import { useAutoRecurring } from './lib/hooks'
 import { cx } from './lib/util'
 import { Summary } from './screens/Summary'
 import { Transactions } from './screens/Transactions'
@@ -41,6 +42,10 @@ export default function App() {
       },
     }),
     [],
+  )
+
+  useAutoRecurring((titles) =>
+    actions.toast(titles.length === 1 ? `${titles[0]} otomatik kaydedildi` : `${titles.length} düzenli kayıt otomatik eklendi`),
   )
 
   useEffect(() => {
@@ -94,7 +99,7 @@ export default function App() {
         <div
           key={toast.key}
           role="status"
-          className="animate-toast fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-[60] -translate-x-1/2 rounded-full bg-fg px-4 py-2 text-sm font-medium text-bg shadow-lg"
+          className="animate-toast fixed bottom-[calc(5.5rem+env(safe-area-inset-bottom))] left-1/2 z-[60] w-max max-w-[calc(100vw-2rem)] -translate-x-1/2 rounded-full bg-fg px-4 py-2 text-center text-sm font-medium text-bg shadow-lg"
         >
           {toast.text}
         </div>

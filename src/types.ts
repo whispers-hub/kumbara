@@ -69,6 +69,10 @@ export interface Recurring {
   person: Person
   active: boolean
   createdAt: number
+  /** Otomatik kayıt açıksa: bu tarihten (dahil) sonra günü gelen aylar kendiliğinden kaydedilir. YYYY-MM-DD */
+  autoFrom?: string
+  /** Otomatik kaydın en son işlediği ay, YYYY-MM */
+  lastAuto?: string
 }
 
 /** Hızlı kayıt şablonu: "Ekmek 15 ₺" gibi sık girilenler. amount 0 ise tutar boş gelir. */

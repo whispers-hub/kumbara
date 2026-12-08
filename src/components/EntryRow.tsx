@@ -28,6 +28,7 @@ export function EntryRow({ e }: { e: Entry }) {
               {e.closing ? 'Erken kapama' : `Taksit ${e.instIndex}/${e.inst.count}`}
             </span>
           )}
+          {e.tx?.recurringId && <span className="shrink-0 rounded-md bg-surface-2 px-1.5 py-px font-semibold">Düzenli</span>}
           <span className="truncate">{meta}</span>
         </div>
       </div>

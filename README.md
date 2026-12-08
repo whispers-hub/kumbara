@@ -10,10 +10,11 @@ Veriler yalnızca cihazda (tarayıcının IndexedDB'si) saklanır; sunucu yoktur
   dokunuşla gelir; ☆ Şablon ile kalıcı şablon eklenir. Açıklama yazarken eski açıklamalar önerilir.
 - **Kredi kartı ekstresi:** kesim ve son ödeme günü girilen kartın ekstresi (harcamalar +
   o döneme düşen taksitler, iadeler düşülür) hesaplanır; özet ekranında "Ödendi" ile işaretlenir.
-- **Taksitler:** toplam tutar ve taksit sayısı bir kez girilir; her ay o ayın taksiti
-  giderlere kendiliğinden eklenir. Kalan borç, önümüzdeki ayların yükü, erken kapama.
-- **Düzenli ödemeler/gelirler:** kira, fatura, maaş… Özet ekranında bekleyenler olarak
-  çıkar, "Öde" ile o ayın kaydı oluşur.
+- **Taksitler:** adı ("Buzdolabı", "Tatil"), toplam tutar ve taksit sayısı bir kez girilir;
+  her ay o ayın taksiti giderlere kendiliğinden eklenir. Kalan borç, önümüzdeki ayların yükü, erken kapama.
+- **Düzenli ödemeler/gelirler:** kira, fatura, maaş… Gününde kendiliğinden kaydedilir
+  (otomatik kapalıysa özet ekranında bekler, "Öde" ile kaydolur). Kredi gibi belli sayıda ay
+  sürenler "Taksitli" seçilerek taksit olarak eklenir; taksitler düzenli ödemeler sayfasında da listelenir.
 - **Özet:** ay bakiyesi, kategori dağılımı, kategori bütçeleri (%80 sarı, aşınca kırmızı),
   kim ne harcadı, kredi kartı ekstresi ve son ödeme hatırlatması.
 - **Takvim hatırlatmaları:** düzenli ödemeler ve kart son ödeme günleri telefon takvimine
@@ -51,6 +52,7 @@ adresteki veriler yeni adreste görünmez; taşımadan önce "Yedek al", sonra y
 - `src/lib/installments.ts` – taksit planı hesapları (kuruş küsuratı ilk taksitlere dağıtılır)
 - `src/lib/month.ts` – ayın kayıtları + o aya düşen taksitler ve özet
 - `src/lib/statement.ts` – kredi kartı ekstre dönemi ve tutarı
+- `src/lib/recurring.ts` – düzenli ödemelerin otomatik kayıt ayları, taksite çevirme
 - `src/lib/quick.ts` – hızlı seçimler (şablon + sık girilenler) ve not önerileri
 - `src/lib/ics.ts` – takvim dosyası (RFC 5545) ve Google Takvim bağlantısı
 - `src/lib/backup.ts` – yedek, geri yükleme, CSV

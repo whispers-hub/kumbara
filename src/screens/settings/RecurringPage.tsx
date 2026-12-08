@@ -6,13 +6,23 @@ import { useData } from '../../data'
 import { useActions } from '../../actions'
 import type { Person, Recurring, TxType } from '../../types'
 import { formatTL, kurusToRaw, parseAmount } from '../../lib/money'
+import { addMonths, currentMonth, monthLabel, todayStr } from '../../lib/dates'
+import { instDay, progress } from '../../lib/installments'
+import { installmentFromRecurring } from '../../lib/recurring'
 import { cx, uid } from '../../lib/util'
 import { CatBadge, ConfirmButton, EmptyState, Field, Page, Segmented, Sheet, Toggle, inputClass } from '../../components/ui'
 
 export function RecurringPage({ onBack }: { onBack: () => void }) {
   const list = useLiveQuery(() => db.recurring.toArray(), [])
+  const insts = useLiveQuery(() => db.installments.toArray(), [])
   const { catMap, accMap } = useData()
+  const { openInstallment } = useActions()
   const [edit, setEdit] = useState<Recurring | 'new' | null>(null)
+  const cur = currentMonth()
+  const activeInsts = (insts ?? [])
+    .map((i) => ({ i, p: progress(i, cur) }))
+    .filter((x) => !x.p.finished)
+    .sort((a, b) => instDay(a.i) - instDay(b.i))
 
   const sections: { type: TxType; title: string }[] = [
     { type: 'expense', title: 'Ödemeler' },
@@ -30,8 +40,8 @@ export function RecurringPage({ onBack }: { onBack: () => void }) {
       }
     >
       <p className="text-sm text-muted">
-        Kira, faturalar, abonelikler ve maaş gibi her ay tekrar edenleri bir kez gir. Özet ekranında o ayın bekleyenleri olarak görünür; “Öde” deyince o
-        ayın kaydı oluşur. Tutarı değişen faturalarda tahmini gir, öderken düzeltirsin.
+        Kira, faturalar, abonelikler ve maaş gibi her ay tekrar edenleri bir kez gir. Gününde kendiliğinden kaydedilir ve özetteki gelir-gidere yansır;
+        tutarı değişen faturada kaydı açıp düzeltirsin. Kredi gibi belli sayıda ay sürenleri “Taksitli” seçerek gir, kaç taksit kaldığını görürsün.
       </p>
 
       {list && list.length === 0 && (
@@ -61,8 +71,7 @@ export function RecurringPage({ onBack }: { onBack: () => void }) {
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{r.title}</div>
                       <div className="truncate text-xs text-muted">
-                        Her ayın {r.day}. günü · {accMap.get(r.accountId)?.name}
-                        {!r.active && ' · durduruldu'}
+                        {[!r.active ? 'Durduruldu' : r.autoFrom ? 'Otomatik' : 'Elle', `ayın ${r.day}. günü`, accMap.get(r.accountId)?.name].filter(Boolean).join(' · ')}
                       </div>
                     </div>
                     <span className={cx('font-semibold tabular-nums', type === 'income' && 'text-income')}>{formatTL(r.amount)}</span>
@@ -73,6 +82,28 @@ export function RecurringPage({ onBack }: { onBack: () => void }) {
             </section>
           )
         })}
+
+      {activeInsts.length > 0 && (
+        <section className="mt-5">
+          <h2 className="mb-2 px-1 text-sm font-semibold text-muted">Taksitler</h2>
+          <div className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line/60 bg-surface">
+            {activeInsts.map(({ i, p }) => (
+              <button key={i.id} type="button" onClick={() => openInstallment(i.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2">
+                <CatBadge cat={catMap.get(i.categoryId)} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{i.title}</div>
+                  <div className="truncate text-xs text-muted">
+                    {p.paidCount}/{i.count} ödendi · ayın {instDay(i)}. günü
+                  </div>
+                </div>
+                <span className="font-semibold tabular-nums">{formatTL(p.monthly)}</span>
+                <ChevronRight size={18} className="text-muted" />
+              </button>
+            ))}
+          </div>
+          <p className="mt-2 px-1 text-xs text-muted">Taksitler her ay kendiliğinden gidere yazılır. Ayrıntısı Taksitler sekmesinde.</p>
+        </section>
+      )}
 
       {edit && <RecurringSheet rec={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
     </Page>
@@ -90,16 +121,42 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
   const [accountId, setAccountId] = useState(rec?.accountId ?? accounts.find((a) => !a.hidden)?.id ?? '')
   const [person, setPerson] = useState<Person>(rec?.person ?? 'shared')
   const [active, setActive] = useState(rec?.active ?? true)
+  const [auto, setAuto] = useState(rec ? !!rec.autoFrom : true)
+  const [plan, setPlan] = useState<'ongoing' | 'inst'>('ongoing')
+  const [count, setCount] = useState('12')
+  const [start, setStart] = useState<string>()
   const [error, setError] = useState('')
+  const cur = currentMonth()
+  const paidThisMonth = useLiveQuery(
+    () => (rec ? db.transactions.where('recurringMonth').equals(cur).filter((t) => t.recurringId === rec.id).count() : 0),
+    [rec?.id, cur],
+  )
 
   const cats = categories.filter((c) => c.type === type && (!c.hidden || c.id === categoryId))
+  const isInst = type === 'expense' && plan === 'inst'
+  const n = Number(count)
+  // Bu ayki ödeme zaten kaydedildiyse taksitler gelecek aydan başlar, aynı ay iki kez yazılmaz.
+  const startMonth = start ?? (paidThisMonth ? addMonths(cur, 1) : cur)
+  const monthOptions = Array.from({ length: 73 }, (_, i) => addMonths(cur, i - 60))
+  const k = parseAmount(amount)
 
   async function save() {
-    const k = parseAmount(amount)
     if (!title.trim()) return setError('Bir ad yaz (ör. Kira)')
     if (!k || Number.isNaN(k)) return setError('Tutarı yaz (ör. 12.500)')
     if (!categoryId) return setError('Kategori seç')
+    if (isInst) {
+      if (!Number.isInteger(n) || n < 2 || n > 360) return setError('Taksit sayısını yaz (2–360)')
+      const inst = installmentFromRecurring({ title: title.trim(), amount: k, day, categoryId, accountId, person }, n, startMonth, uid(), Date.now())
+      await db.transaction('rw', db.installments, db.recurring, async () => {
+        await db.installments.add(inst)
+        if (rec) await db.recurring.delete(rec.id)
+      })
+      toast(`${n} taksit olarak Taksitler'e eklendi`)
+      onClose()
+      return
+    }
     await db.recurring.put({
+      ...rec,
       id: rec?.id ?? uid(),
       title: title.trim(),
       type,
@@ -110,6 +167,8 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
       person,
       active,
       createdAt: rec?.createdAt ?? Date.now(),
+      // Yeni açılan ya da yeniden başlatılan otomatik kayıt geçmiş ayları doldurmaz.
+      autoFrom: auto ? (rec?.active && rec.autoFrom) || todayStr() : undefined,
     })
     toast('Kaydedildi')
     onClose()
@@ -152,6 +211,45 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
             </select>
           </Field>
         </div>
+        {type === 'expense' && (
+          <Field label="Süre">
+            <Segmented
+              value={plan}
+              onChange={setPlan}
+              options={[
+                { value: 'ongoing', label: 'Her ay (süresiz)' },
+                { value: 'inst', label: 'Taksitli' },
+              ]}
+            />
+          </Field>
+        )}
+        {isInst && (
+          <>
+            <div className="grid grid-cols-2 gap-3">
+              <Field label="Taksit sayısı">
+                <input value={count} onChange={(e) => setCount(e.target.value.replace(/\D/g, ''))} inputMode="numeric" placeholder="12" className={cx(inputClass, 'tabular-nums')} />
+              </Field>
+              <Field label="İlk taksit">
+                <select value={startMonth} onChange={(e) => setStart(e.target.value)} className={inputClass}>
+                  {monthOptions.map((m) => (
+                    <option key={m} value={m}>
+                      {monthLabel(m)}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            </div>
+            <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-xs text-muted">
+              {k && n >= 2 ? (
+                <>
+                  Toplam <b className="text-fg">{formatTL(k * n)}</b> · son taksit <b className="text-fg">{monthLabel(addMonths(startMonth, n - 1))}</b>.{' '}
+                </>
+              ) : null}
+              Taksitler sekmesine eklenir; her ay o ayın giderine kendiliğinden yazılır, kaç taksit kaldığı görünür.
+              {rec && ' Bu düzenli ödeme taksite çevrilir; geçmiş kayıtları silinmez.'}
+            </p>
+          </>
+        )}
         <Field label="Kategori">
           <select value={categoryId} onChange={(e) => setCategoryId(e.target.value)} className={inputClass}>
             <option value="">Seç…</option>
@@ -184,13 +282,27 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
             </select>
           </Field>
         </div>
-        <div className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2.5">
-          <span className="text-sm font-medium">Her ay hatırlat</span>
-          <Toggle checked={active} onChange={setActive} label="Her ay hatırlat" />
-        </div>
+        {!isInst && (
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-2 px-3 py-2.5">
+            <span className="text-sm">
+              <span className="block font-medium">Gününde otomatik kaydet</span>
+              <span className="text-xs text-muted">Kapalıysa özette bekler, “{type === 'income' ? 'Geldi' : 'Öde'}” deyince kaydolur.</span>
+            </span>
+            <Toggle checked={auto} onChange={setAuto} label="Gününde otomatik kaydet" />
+          </div>
+        )}
+        {rec && !isInst && (
+          <div className="flex items-center justify-between gap-3 rounded-xl bg-surface-2 px-3 py-2.5">
+            <span className="text-sm">
+              <span className="block font-medium">Aktif</span>
+              <span className="text-xs text-muted">Kapatınca durur, eski kayıtlar silinmez.</span>
+            </span>
+            <Toggle checked={active} onChange={setActive} label="Aktif" />
+          </div>
+        )}
         {error && <p className="text-sm font-medium text-expense">{error}</p>}
         <button type="button" onClick={() => void save()} className="btn btn-primary w-full">
-          Kaydet
+          {isInst ? (Number.isInteger(n) && n >= 2 ? `${n} taksit olarak kaydet` : 'Taksit olarak kaydet') : 'Kaydet'}
         </button>
         {rec && (
           <ConfirmButton onConfirm={remove} confirm="Silmek için tekrar dokun" className="btn btn-danger w-full" armedClassName="!bg-expense !text-white">

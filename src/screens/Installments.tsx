@@ -52,7 +52,7 @@ export function Installments() {
           </Card>
         ) : (
           <>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 gap-2">
               <Tile label="Kalan borç" value={formatTL(remaining)} strong />
               <Tile label="Bu ay" value={formatTL(thisMonth)} />
               <Tile label="Aktif" value={`${active.length} taksit`} />
@@ -96,9 +96,9 @@ export function Installments() {
 
 function Tile({ label, value, strong }: { label: string; value: string; strong?: boolean }) {
   return (
-    <div className={cx('min-w-0 rounded-2xl border p-3', strong ? 'border-transparent bg-primary text-primary-fg' : 'border-line/60 bg-surface')}>
+    <div className={cx('min-w-0 rounded-2xl border p-3', strong ? 'col-span-2 border-transparent bg-primary text-primary-fg' : 'border-line/60 bg-surface')}>
       <div className={cx('text-[11px]', strong ? 'opacity-80' : 'text-muted')}>{label}</div>
-      <div className="mt-0.5 truncate text-[15px] font-bold tabular-nums">{value}</div>
+      <div className={cx('mt-0.5 truncate font-bold tabular-nums', strong ? 'text-2xl' : 'text-[15px]')}>{value}</div>
     </div>
   )
 }
