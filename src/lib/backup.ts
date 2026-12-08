@@ -1,5 +1,5 @@
 import { db } from '../db'
-import type { Account, Category, Installment, Recurring, Setting, Transaction } from '../types'
+import type { Account, Category, Installment, Recurring, Setting, Template, Transaction } from '../types'
 import { currentMonth, dateInMonth } from './dates'
 import { instDay, occurrences } from './installments'
 
@@ -14,6 +14,8 @@ export interface BackupFile {
     categories: Category[]
     accounts: Account[]
     settings: Setting[]
+    /** 0.2 ile geldi; eski yedeklerde yok. */
+    templates?: Template[]
   }
 }
 
@@ -29,6 +31,7 @@ export async function makeBackup(): Promise<BackupFile> {
       categories: await db.categories.toArray(),
       accounts: await db.accounts.toArray(),
       settings: await db.settings.toArray(),
+      templates: await db.templates.toArray(),
     },
   }
 }
@@ -60,6 +63,7 @@ export async function restoreBackup(b: BackupFile): Promise<void> {
     await db.categories.bulkAdd(b.data.categories)
     await db.accounts.bulkAdd(b.data.accounts)
     await db.settings.bulkAdd(b.data.settings)
+    await db.templates.bulkAdd(Array.isArray(b.data.templates) ? b.data.templates : [])
   })
 }
 
@@ -121,6 +125,11 @@ export async function shareOrDownload(blob: Blob, filename: string): Promise<boo
       if (e instanceof DOMException && e.name === 'AbortError') return false
     }
   }
+  downloadBlob(blob, filename)
+  return true
+}
+
+export function downloadBlob(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
@@ -129,5 +138,4 @@ export async function shareOrDownload(blob: Blob, filename: string): Promise<boo
   a.click()
   a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 10_000)
-  return true
 }

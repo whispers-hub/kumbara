@@ -71,6 +71,18 @@ export interface Recurring {
   createdAt: number
 }
 
+/** Hızlı kayıt şablonu: "Ekmek 15 ₺" gibi sık girilenler. amount 0 ise tutar boş gelir. */
+export interface Template {
+  id: string
+  type: TxType
+  title: string
+  amount: number
+  categoryId: string
+  accountId?: string
+  person?: Person
+  createdAt: number
+}
+
 export interface Setting {
   key: string
   value: unknown

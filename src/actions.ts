@@ -8,11 +8,12 @@ export type AddInit =
   | { kind: 'recurring'; rec: Recurring; month: string }
 
 export type Tab = 'summary' | 'tx' | 'inst' | 'more'
-export type MoreView = 'recurring' | 'categories' | 'accounts' | 'people' | 'backup' | 'install'
+export type MoreView = 'recurring' | 'categories' | 'accounts' | 'templates' | 'calendar' | 'people' | 'backup' | 'install'
 
 export interface Actions {
   openAdd: (init: AddInit) => void
   openInstallment: (id: string) => void
+  openStatement: (accountId: string) => void
   toast: (message: string) => void
   goTab: (tab: Tab, view?: MoreView) => void
 }

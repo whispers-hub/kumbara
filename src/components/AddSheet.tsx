@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Calendar, Check, ChevronLeft, Delete, Layers, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react'
+import { Calendar, Check, ChevronLeft, Delete, Layers, Star, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react'
 import { db } from '../db'
 import { useData } from '../data'
 import { useActions, type AddInit } from '../actions'
 import { KIND_ICON } from '../icons'
 import type { Person, TxType } from '../types'
 import { formatRaw, formatTL, kurusToRaw, rawToKurus } from '../lib/money'
-import { addMonths, currentMonth, dateInMonth, monthDiff, monthLabel, monthName, relativeDay, todayStr } from '../lib/dates'
+import { addDays, addMonths, currentMonth, dateInMonth, monthDiff, monthLabel, monthName, relativeDay, todayStr } from '../lib/dates'
+import { useQuickData } from '../lib/hooks'
+import { findTemplate, noteSuggestions, quickPicks, type QuickPick } from '../lib/quick'
 import { cx, requestPersist, uid } from '../lib/util'
 import { CatBadge, ConfirmButton, Segmented, Sheet } from './ui'
 
@@ -23,6 +25,8 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
   const rec = init.kind === 'recurring' ? init.rec : undefined
   const recMonth = init.kind === 'recurring' ? init.month : undefined
   const startsAsInstallment = init.kind === 'new' && !!init.installment
+  const isNew = init.kind === 'new'
+  const quick = useQuickData()
 
   const visibleAccounts = accounts.filter((a) => !a.hidden)
   const lastAccount = typeof settings.lastAccountId === 'string' ? accMap.get(settings.lastAccountId) : undefined
@@ -49,7 +53,10 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
   const [firstNext, setFirstNext] = useState(inst ? inst.startMonth > inst.date.slice(0, 7) : false)
   const [panel, setPanel] = useState<Panel>(startsAsInstallment ? 'inst' : 'cat')
   const [error, setError] = useState('')
+  const [asTemplate, setAsTemplate] = useState(false)
   const busy = useRef(false)
+  // Hazır gelen tutar (düzenli ödeme, şablon) ilk tuşla silinip yerine yazılır.
+  const fresh = useRef(init.kind === 'recurring')
 
   const canInstallment = !tx && !rec && type === 'expense'
   const isInstallment = canInstallment && count > 1
@@ -57,6 +64,24 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
   const cats = categories.filter((c) => c.type === type && (!c.hidden || c.id === categoryId))
   const account = accMap.get(accountId)
   const startMonth = addMonths(date.slice(0, 7), firstNext ? 1 : 0)
+  const picks =
+    isNew && !isInstallment && quick
+      ? quickPicks(quick.templates, quick.recent, addDays(todayStr(), -90)).filter((p) => p.type === type && catMap.has(p.categoryId))
+      : []
+  const suggestions = !isInstallment && quick ? noteSuggestions(quick.recent, type, categoryId, note) : []
+
+  function applyPick(p: QuickPick) {
+    setError('')
+    setCategoryId(p.categoryId)
+    setNote(p.title)
+    if (p.amount && (!raw || fresh.current)) {
+      setRaw(kurusToRaw(p.amount))
+      fresh.current = true
+    }
+    const acc = p.accountId ? accMap.get(p.accountId) : undefined
+    if (acc && !acc.hidden) setAccountId(acc.id)
+    if (p.person) setPerson(p.person)
+  }
 
   function changeType(t: TxType) {
     setType(t)
@@ -69,7 +94,10 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
 
   function press(k: string) {
     setError('')
-    setRaw((r) => {
+    const replace = fresh.current && k !== 'back'
+    fresh.current = false
+    setRaw((prev) => {
+      const r = replace ? '' : prev
       if (k === 'clear') return ''
       if (k === 'back') return r.slice(0, -1)
       if (k === ',') return r.includes(',') ? r : `${r || '0'},`
@@ -113,13 +141,18 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
           createdAt: Date.now(),
           ...(rec && recMonth ? { recurringId: rec.id, recurringMonth: recMonth } : {}),
         })
+      if (isNew && asTemplate) {
+        const title = cleanNote || catMap.get(categoryId)!.name
+        const old = findTemplate(quick?.templates ?? [], type, categoryId, title)
+        await db.templates.put({ id: old?.id ?? uid(), type, title, amount, categoryId, accountId, person, createdAt: old?.createdAt ?? Date.now() })
+      }
     }
     await db.settings.bulkPut([
       { key: 'lastAccountId', value: accountId },
       { key: 'lastPerson', value: person },
     ])
     requestPersist()
-    toast(tx || inst ? 'Güncellendi' : isInstallment ? `${count} taksit eklendi` : 'Kaydedildi')
+    toast(tx || inst ? 'Güncellendi' : isInstallment ? `${count} taksit eklendi` : asTemplate ? 'Kaydedildi · şablonlara eklendi' : 'Kaydedildi')
     onClose()
   }
 
@@ -156,15 +189,28 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
       title={title}
       onClose={onClose}
       right={
-        (tx || inst) && (
-          <ConfirmButton
-            onConfirm={remove}
-            confirm="Sil?"
-            className="grid h-9 min-w-9 place-items-center rounded-full bg-surface-2 px-2 text-sm font-semibold text-expense"
-            armedClassName="!bg-expense !px-3 !text-white"
+        isNew && !isInstallment ? (
+          <button
+            type="button"
+            onClick={() => setAsTemplate(!asTemplate)}
+            aria-pressed={asTemplate}
+            title="Bu kaydı şablon olarak da sakla; bir dahakine tek dokunuşla girilsin"
+            className={cx('flex h-9 items-center gap-1 rounded-full px-3 text-sm font-semibold transition', asTemplate ? 'bg-warn/15 text-warn' : 'bg-surface-2 text-muted')}
           >
-            <Trash2 size={17} />
-          </ConfirmButton>
+            <Star size={16} fill={asTemplate ? 'currentColor' : 'none'} />
+            Şablon
+          </button>
+        ) : (
+          (tx || inst) && (
+            <ConfirmButton
+              onConfirm={remove}
+              confirm="Sil?"
+              className="grid h-9 min-w-9 place-items-center rounded-full bg-surface-2 px-2 text-sm font-semibold text-expense"
+              armedClassName="!bg-expense !px-3 !text-white"
+            >
+              <Trash2 size={17} />
+            </ConfirmButton>
+          )
         )
       }
     >
@@ -225,6 +271,28 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
       </div>
 
       <div className="h-[clamp(150px,27dvh,224px)] overflow-y-auto overscroll-contain">
+        {panel === 'cat' && picks.length > 0 && (
+          <div className="no-scrollbar -mx-4 mb-1 flex gap-1.5 overflow-x-auto px-4 pb-1">
+            {picks.map((p) => {
+              const sel = p.categoryId === categoryId && p.title === note
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  onClick={() => applyPick(p)}
+                  className={cx(
+                    'flex shrink-0 items-center gap-1 rounded-full border px-3 py-1.5 text-sm transition active:scale-95',
+                    sel ? 'border-primary bg-primary/10 text-primary' : 'border-line bg-surface-2',
+                  )}
+                >
+                  {p.pinned && <Star size={13} className="text-warn" fill="currentColor" />}
+                  <span className="max-w-32 truncate font-medium">{p.title}</span>
+                  {p.amount > 0 && <span className="text-xs text-muted tabular-nums">{formatTL(p.amount)}</span>}
+                </button>
+              )
+            })}
+          </div>
+        )}
         {panel === 'cat' && (
           <div className="grid grid-cols-4 gap-x-1 gap-y-1.5 pb-1">
             {cats.map((c) => {
@@ -307,6 +375,24 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
                 <Check size={20} />
               </button>
             </form>
+            {suggestions.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {suggestions.map((sg) => (
+                  <button
+                    key={sg.note}
+                    type="button"
+                    onClick={() => {
+                      setNote(sg.note)
+                      if (!catMap.has(categoryId)) setCategoryId(sg.categoryId)
+                      setPanel('cat')
+                    }}
+                    className="max-w-full truncate rounded-full bg-surface-2 px-3 py-1.5 text-sm active:scale-95"
+                  >
+                    {sg.note}
+                  </button>
+                ))}
+              </div>
+            )}
           </PanelList>
         )}
 

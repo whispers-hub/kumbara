@@ -5,7 +5,8 @@ import { useData } from '../data'
 import { useActions } from '../actions'
 import { PERSON_COLORS } from '../defaults'
 import type { Person, TxType } from '../types'
-import { useMonthEntries } from '../lib/hooks'
+import { useCardStatuses, useMonthEntries } from '../lib/hooks'
+import { paidKey } from '../lib/statement'
 import { summarize } from '../lib/month'
 import { addMonths, currentMonth, dateInMonth, daysBetween, monthLabel, monthOfTime, shortDate, todayStr } from '../lib/dates'
 import { formatTL } from '../lib/money'
@@ -25,12 +26,13 @@ const pct = (v: number, total: number) => (total > 0 ? Math.round((v / total) * 
 
 export function Summary({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
   const { categories, accounts, catMap, names, settings } = useData()
-  const { openAdd, goTab } = useActions()
+  const { openAdd, goTab, openStatement, toast } = useActions()
   const entries = useMonthEntries(month)
   const prevEntries = useMonthEntries(addMonths(month, -1))
   const recurring = useLiveQuery(() => db.recurring.toArray(), [])
   const paid = useLiveQuery(() => db.transactions.where('recurringMonth').equals(month).toArray(), [month])
   const recordCount = useLiveQuery(async () => (await db.transactions.count()) + (await db.installments.count()), [])
+  const cardStatuses = useCardStatuses(accounts, todayStr())
 
   const header = (
     <ScreenHeader
@@ -43,7 +45,7 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
       right={<MonthSwitcher month={month} onChange={setMonth} />}
     />
   )
-  if (!entries || !prevEntries || !recurring || !paid || recordCount === undefined) return header
+  if (!entries || !prevEntries || !recurring || !paid || recordCount === undefined || !cardStatuses) return header
 
   const s = summarize(entries)
   const prev = summarize(prevEntries)
@@ -55,7 +57,11 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
     .sort((a, b) => a.day - b.day)
   const projected = s.net + sum(pending.map((r) => (r.type === 'income' ? r.amount : -r.amount)))
   const todayDay = Number(today.slice(8))
-  const dueCards = month === cur ? accounts.filter((a) => !a.hidden && a.kind === 'credit' && a.dueDay && a.dueDay >= todayDay) : []
+  // Kesim günü girilmemiş kartlarda eskisi gibi yalnızca son ödeme günü hatırlatılır.
+  const dueCards = month === cur ? accounts.filter((a) => !a.hidden && a.kind === 'credit' && !a.cutoffDay && a.dueDay && a.dueDay >= todayDay) : []
+  const cardRows = (month === cur ? cardStatuses : [])
+    .map((c) => ({ ...c, unpaid: c.closedTotal > 0 && !settings[paidKey(c.acc, c.closed)] }))
+    .filter((c) => c.unpaid || c.openTotal > 0)
   const cardSpend = (id: string) => sum(entries.filter((e) => e.accountId === id && e.type === 'expense').map((e) => e.amount))
 
   const catRows = categories
@@ -79,6 +85,19 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
     if (diff === 0) return { text: 'Bugün', warn: true }
     if (diff > 0) return { text: `${shortDate(date)} · ${diff} gün kaldı`, warn: diff <= 3 }
     return { text: `${shortDate(date)} · ${-diff} gün geçti`, warn: true }
+  }
+
+  function statementDue(date?: string) {
+    if (!date) return { text: 'Ekstre kesildi', warn: true }
+    const diff = daysBetween(today, date)
+    if (diff === 0) return { text: 'Ekstre · son gün bugün', warn: true }
+    if (diff > 0) return { text: `Ekstre · ${diff} gün kaldı`, warn: diff <= 3 }
+    return { text: `Ekstre · ${-diff} gün gecikti`, warn: true }
+  }
+
+  async function markPaid(c: (typeof cardRows)[number]) {
+    await setSetting(paidKey(c.acc, c.closed), Date.now())
+    toast(`${c.acc.name} ekstresi ödendi`)
   }
 
   return (
@@ -144,7 +163,7 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
           </button>
         )}
 
-        {(pending.length > 0 || dueCards.length > 0) && (
+        {(pending.length > 0 || dueCards.length > 0 || cardRows.length > 0) && (
           <Card title="Bekleyenler" padded={false}>
             {pending.map((r) => {
               const d = dueText(r.day, r.type)
@@ -163,6 +182,30 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
                   >
                     {r.type === 'income' ? 'Geldi' : 'Öde'}
                   </button>
+                </div>
+              )
+            })}
+            {cardRows.map((c) => {
+              const d = c.unpaid ? statementDue(c.closed.due) : { text: `Dönem içi · kesim ${shortDate(c.open.cutoff)}`, warn: false }
+              return (
+                <div key={c.acc.id} className="flex items-center gap-3 px-4 py-3">
+                  <button type="button" onClick={() => openStatement(c.acc.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                    <span className={cx('grid size-10 shrink-0 place-items-center rounded-full', c.unpaid ? 'bg-primary/10 text-primary' : 'bg-surface-2 text-muted')}>
+                      <CreditCard size={20} />
+                    </span>
+                    <span className="min-w-0 flex-1">
+                      <span className="block truncate font-medium">{c.acc.name}</span>
+                      <span className={cx('block truncate text-xs', d.warn ? 'font-medium text-warn' : 'text-muted')}>{d.text}</span>
+                    </span>
+                    <span className="text-sm font-semibold tabular-nums">{formatTL(c.unpaid ? c.closedTotal : c.openTotal)}</span>
+                  </button>
+                  {c.unpaid ? (
+                    <button type="button" onClick={() => void markPaid(c)} className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-fg active:scale-95">
+                      Ödendi
+                    </button>
+                  ) : (
+                    <ChevronRight size={18} className="shrink-0 text-muted" />
+                  )}
                 </div>
               )
             })}

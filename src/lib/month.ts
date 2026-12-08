@@ -1,8 +1,8 @@
 import type { Installment, Person, Transaction, TxType } from '../types'
-import { dateInMonth } from './dates'
+import { addMonths, dateInMonth } from './dates'
 import { instDay, occurrenceInMonth } from './installments'
 
-/** Ay listesindeki bir satır: gerçek kayıt ya da o aya düşen taksit. */
+/** Listedeki bir satır: gerçek kayıt ya da o aya düşen taksit. */
 export interface Entry {
   key: string
   type: TxType
@@ -19,8 +19,8 @@ export interface Entry {
   closing?: boolean
 }
 
-export function buildEntries(month: string, txs: Transaction[], insts: Installment[]): Entry[] {
-  const out: Entry[] = txs.map((tx) => ({
+function txEntry(tx: Transaction): Entry {
+  return {
     key: tx.id,
     type: tx.type,
     amount: tx.amount,
@@ -31,7 +31,11 @@ export function buildEntries(month: string, txs: Transaction[], insts: Installme
     note: tx.note,
     createdAt: tx.createdAt,
     tx,
-  }))
+  }
+}
+
+function instEntries(month: string, insts: Installment[]): Entry[] {
+  const out: Entry[] = []
   for (const inst of insts) {
     const occ = occurrenceInMonth(inst, month)
     if (!occ) continue
@@ -50,7 +54,23 @@ export function buildEntries(month: string, txs: Transaction[], insts: Installme
       closing: occ.closing,
     })
   }
-  return out.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+  return out
+}
+
+const sortEntries = (list: Entry[]) => list.sort((a, b) => b.date.localeCompare(a.date) || b.createdAt - a.createdAt)
+
+export function buildEntries(month: string, txs: Transaction[], insts: Installment[]): Entry[] {
+  return sortEntries([...txs.map(txEntry), ...instEntries(month, insts)])
+}
+
+/** İki tarih arasındaki (ikisi dahil) kayıtlar ve taksitler; ör. bir kart ekstresinin dönemi. */
+export function buildRangeEntries(start: string, end: string, txs: Transaction[], insts: Installment[]): Entry[] {
+  const inRange = (d: string) => d >= start && d <= end
+  const out = txs.filter((t) => inRange(t.date)).map(txEntry)
+  for (let m = start.slice(0, 7); m <= end.slice(0, 7); m = addMonths(m, 1)) {
+    out.push(...instEntries(m, insts).filter((e) => inRange(e.date)))
+  }
+  return sortEntries(out)
 }
 
 export interface MonthSummary {

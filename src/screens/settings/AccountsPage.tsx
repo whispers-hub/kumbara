@@ -10,6 +10,7 @@ import { Field, Page, Segmented, Sheet, Toggle, inputClass } from '../../compone
 
 export function AccountsPage({ onBack }: { onBack: () => void }) {
   const { accounts } = useData()
+  const { openStatement } = useActions()
   const [edit, setEdit] = useState<Account | 'new' | null>(null)
   return (
     <Page
@@ -22,25 +23,33 @@ export function AccountsPage({ onBack }: { onBack: () => void }) {
       }
     >
       <p className="text-sm text-muted">
-        Harcamaları hangi kart ya da hesapla yaptığınızı seçersiniz. Kredi kartına son ödeme günü girersen özet ekranında hatırlatılır.
+        Harcamaları hangi kart ya da hesapla yaptığınızı seçersiniz. Kredi kartına hesap kesim ve son ödeme gününü girersen ekstresi hesaplanır, ödeme günü özet ekranında hatırlatılır.
       </p>
       <div className="mt-3 divide-y divide-line/70 overflow-hidden rounded-2xl border border-line/60 bg-surface">
         {accounts.map((a) => {
           const Icon = KIND_ICON[a.kind]
           return (
-            <button key={a.id} type="button" onClick={() => setEdit(a)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2">
-              <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
-                <Icon size={20} />
-              </span>
-              <span className="min-w-0 flex-1">
-                <span className={cx('block truncate font-medium', a.hidden && 'text-muted line-through')}>{a.name}</span>
-                <span className="block text-xs text-muted">
-                  {KIND_LABEL[a.kind]}
-                  {a.kind === 'credit' && a.dueDay ? ` · son ödeme ayın ${a.dueDay}’i` : ''}
+            <div key={a.id} className="flex items-center">
+              <button type="button" onClick={() => setEdit(a)} className="flex min-w-0 flex-1 items-center gap-3 px-4 py-3 text-left active:bg-surface-2">
+                <span className="grid size-10 place-items-center rounded-full bg-primary/10 text-primary">
+                  <Icon size={20} />
                 </span>
-              </span>
-              <ChevronRight size={18} className="text-muted" />
-            </button>
+                <span className="min-w-0 flex-1">
+                  <span className={cx('block truncate font-medium', a.hidden && 'text-muted line-through')}>{a.name}</span>
+                  <span className="block text-xs text-muted">
+                    {KIND_LABEL[a.kind]}
+                    {a.kind === 'credit' && a.cutoffDay ? ` · kesim ${a.cutoffDay}` : ''}
+                    {a.kind === 'credit' && a.dueDay ? ` · son ödeme ${a.dueDay}` : ''}
+                  </span>
+                </span>
+                {!(a.kind === 'credit' && a.cutoffDay) && <ChevronRight size={18} className="text-muted" />}
+              </button>
+              {a.kind === 'credit' && !!a.cutoffDay && (
+                <button type="button" onClick={() => openStatement(a.id)} className="mr-3 shrink-0 rounded-full bg-primary/10 px-3 py-1.5 text-xs font-semibold text-primary active:scale-95">
+                  Ekstre
+                </button>
+              )}
+            </div>
           )
         })}
       </div>

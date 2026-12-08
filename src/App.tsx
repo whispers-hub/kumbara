@@ -9,6 +9,7 @@ import { Installments } from './screens/Installments'
 import { More } from './screens/More'
 import { AddSheet } from './components/AddSheet'
 import { InstallmentSheet } from './components/InstallmentSheet'
+import { StatementSheet } from './components/StatementSheet'
 
 const NAV: ({ id: Tab; label: string; icon: LucideIcon } | null)[] = [
   { id: 'summary', label: 'Özet', icon: House },
@@ -24,12 +25,14 @@ export default function App() {
   const [month, setMonth] = useState(currentMonth)
   const [add, setAdd] = useState<{ init: AddInit; key: number } | null>(null)
   const [instId, setInstId] = useState<string | null>(null)
+  const [stmtId, setStmtId] = useState<string | null>(null)
   const [toast, setToast] = useState<{ text: string; key: number } | null>(null)
 
   const actions = useMemo<Actions>(
     () => ({
       openAdd: (init) => setAdd({ init, key: Date.now() }),
       openInstallment: (id) => setInstId(id),
+      openStatement: (id) => setStmtId(id),
       toast: (text) => setToast({ text, key: Date.now() }),
       goTab: (t, view) => {
         setTab(t)
@@ -84,6 +87,7 @@ export default function App() {
         </div>
       </nav>
 
+      {stmtId && <StatementSheet accountId={stmtId} onClose={() => setStmtId(null)} />}
       {add && <AddSheet key={add.key} init={add.init} onClose={() => setAdd(null)} />}
       {instId && <InstallmentSheet id={instId} onClose={() => setInstId(null)} />}
       {toast && (

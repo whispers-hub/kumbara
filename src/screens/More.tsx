@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { ChevronRight, CreditCard, Download, Repeat, Smartphone, Tags, Trash2, Users, type LucideIcon } from 'lucide-react'
+import { BellRing, ChevronRight, CreditCard, Download, Repeat, Smartphone, Star, Tags, Trash2, Users, type LucideIcon } from 'lucide-react'
 import { db, setSetting } from '../db'
 import { useData } from '../data'
 import { useActions, type MoreView } from '../actions'
@@ -10,6 +10,8 @@ import { RecurringPage } from './settings/RecurringPage'
 import { CategoriesPage } from './settings/CategoriesPage'
 import { AccountsPage } from './settings/AccountsPage'
 import { BackupPage } from './settings/BackupPage'
+import { TemplatesPage } from './settings/TemplatesPage'
+import { CalendarPage } from './settings/CalendarPage'
 import { VERSION } from '../version'
 
 export function More({ view, setView }: { view: MoreView | null; setView: (v: MoreView | null) => void }) {
@@ -32,7 +34,9 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
         <Group>
           <Row icon={Repeat} label="Düzenli ödemeler ve gelirler" hint="Kira, faturalar, abonelikler, maaş" onClick={() => setView('recurring')} />
           <Row icon={Tags} label="Kategoriler ve bütçeler" hint="Aylık harcama sınırları" onClick={() => setView('categories')} />
-          <Row icon={CreditCard} label="Hesaplar ve kartlar" hint="Nakit, banka ve kredi kartları" onClick={() => setView('accounts')} />
+          <Row icon={CreditCard} label="Hesaplar ve kartlar" hint="Nakit, banka ve kredi kartları, ekstreler" onClick={() => setView('accounts')} />
+          <Row icon={Star} label="Hızlı kayıt şablonları" hint="Ekmek, otobüs, kahve gibi sık girilenler" onClick={() => setView('templates')} />
+          <Row icon={BellRing} label="Takvim hatırlatmaları" hint="Ödeme günlerini telefon takvimine ekle" onClick={() => setView('calendar')} />
           <Row icon={Users} label="Kişiler" hint="Senin ve eşinin adı" onClick={() => setView('people')} />
         </Group>
         <Group>
@@ -58,6 +62,8 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
       {view === 'recurring' && <RecurringPage onBack={back} />}
       {view === 'categories' && <CategoriesPage onBack={back} />}
       {view === 'accounts' && <AccountsPage onBack={back} />}
+      {view === 'templates' && <TemplatesPage onBack={back} />}
+      {view === 'calendar' && <CalendarPage onBack={back} />}
       {view === 'people' && <PeoplePage onBack={back} />}
       {view === 'backup' && <BackupPage onBack={back} />}
       {view === 'install' && <InstallPage onBack={back} />}

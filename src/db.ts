@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Account, Category, Installment, Recurring, Setting, Transaction } from './types'
+import type { Account, Category, Installment, Recurring, Setting, Template, Transaction } from './types'
 import { DEFAULT_ACCOUNTS, DEFAULT_CATEGORIES } from './defaults'
 
 class KumbaraDB extends Dexie {
@@ -9,6 +9,7 @@ class KumbaraDB extends Dexie {
   categories!: EntityTable<Category, 'id'>
   accounts!: EntityTable<Account, 'id'>
   settings!: EntityTable<Setting, 'key'>
+  templates!: EntityTable<Template, 'id'>
 
   constructor() {
     super('kumbara')
@@ -19,6 +20,9 @@ class KumbaraDB extends Dexie {
       categories: 'id',
       accounts: 'id',
       settings: 'key',
+    })
+    this.version(2).stores({
+      templates: 'id',
     })
     this.on('populate', (tx) => {
       tx.table('categories').bulkAdd(DEFAULT_CATEGORIES)
