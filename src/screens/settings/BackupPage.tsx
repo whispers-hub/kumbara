@@ -4,6 +4,7 @@ import { Download, FileSpreadsheet, ShieldCheck, Upload } from 'lucide-react'
 import { db, setSetting } from '../../db'
 import { useData } from '../../data'
 import { useActions } from '../../actions'
+import { getConfig } from '../../lib/sync'
 import { makeBackup, makeCsv, parseBackup, restoreBackup, shareOrDownload, type BackupFile } from '../../lib/backup'
 import { longDate, todayStr, fmtDate } from '../../lib/dates'
 import { ConfirmButton, Page } from '../../components/ui'
@@ -68,7 +69,7 @@ export function BackupPage({ onBack }: { onBack: () => void }) {
             <ShieldCheck size={20} />
           </span>
           <div className="min-w-0">
-            <div className="font-semibold">Veriler yalnızca bu telefonda</div>
+            <div className="font-semibold">{getConfig() ? 'Veriler bu telefonda ve eşitleme sunucusunda' : 'Veriler yalnızca bu telefonda'}</div>
             <div className="text-xs text-muted">Son yedek: {last ? longDate(fmtDate(new Date(last))) : 'hiç alınmadı'}</div>
           </div>
         </div>
@@ -109,7 +110,7 @@ export function BackupPage({ onBack }: { onBack: () => void }) {
             {longDate(pending.exportedAt.slice(0, 10))} tarihli: {pending.data.transactions.length} kayıt, {pending.data.installments.length} taksit,{' '}
             {pending.data.recurring.length} düzenli ödeme.
           </p>
-          <p className="mt-1 text-sm font-medium text-expense">Geri yüklersen bu telefondaki mevcut verilerin yerini alır.</p>
+          <p className="mt-1 text-sm font-medium text-expense">Geri yüklersen bu telefondaki mevcut verilerin yerini alır{getConfig() ? '; eşitleme açık olduğu için eşinin telefonundakilerin de' : ''}.</p>
           <div className="mt-3 grid grid-cols-2 gap-2">
             <button type="button" onClick={() => setPending(null)} className="btn btn-soft">
               Vazgeç

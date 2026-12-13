@@ -1,13 +1,17 @@
 import { useLiveQuery } from 'dexie-react-hooks'
-import { ArrowDownLeft, ArrowUpRight, ChevronRight, CreditCard, Layers, PiggyBank, Plus, ShieldAlert, Smartphone, X } from 'lucide-react'
+import { ArrowDownLeft, ArrowUpRight, Check, ChevronRight, CreditCard, HandCoins, PiggyBank, Plus, ShieldAlert, Smartphone, X } from 'lucide-react'
 import { db, setSetting } from '../db'
 import { useData } from '../data'
 import { useActions } from '../actions'
 import { PERSON_COLORS } from '../defaults'
-import type { Person, TxType } from '../types'
+import type { Installment, Person, TxType } from '../types'
 import { useCardStatuses, useMonthEntries } from '../lib/hooks'
 import { paidKey } from '../lib/statement'
 import { summarize } from '../lib/month'
+import { dueInMonth } from '../lib/recurring'
+import { isMonthPaid, togglePaidMonth } from '../lib/installments'
+import { getConfig } from '../lib/sync'
+import { debtTotals, isOverdue } from '../lib/debts'
 import { addMonths, currentMonth, dateInMonth, daysBetween, monthLabel, monthOfTime, shortDate, todayStr } from '../lib/dates'
 import { formatTL } from '../lib/money'
 import { cx, sum } from '../lib/util'
@@ -26,11 +30,13 @@ const pct = (v: number, total: number) => (total > 0 ? Math.round((v / total) * 
 
 export function Summary({ month, setMonth }: { month: string; setMonth: (m: string) => void }) {
   const { categories, accounts, catMap, names, settings } = useData()
-  const { openAdd, goTab, openStatement, toast } = useActions()
+  const { openAdd, goTab, openStatement, openInstallment, toast } = useActions()
   const entries = useMonthEntries(month)
   const prevEntries = useMonthEntries(addMonths(month, -1))
   const recurring = useLiveQuery(() => db.recurring.toArray(), [])
   const paid = useLiveQuery(() => db.transactions.where('recurringMonth').equals(month).toArray(), [month])
+  const paidNext = useLiveQuery(() => db.transactions.where('recurringMonth').equals(addMonths(month, 1)).toArray(), [month])
+  const debts = useLiveQuery(() => db.debts.toArray(), [])
   const recordCount = useLiveQuery(async () => (await db.transactions.count()) + (await db.installments.count()), [])
   const cardStatuses = useCardStatuses(accounts, todayStr())
 
@@ -45,7 +51,7 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
       right={<MonthSwitcher month={month} onChange={setMonth} />}
     />
   )
-  if (!entries || !prevEntries || !recurring || !paid || recordCount === undefined || !cardStatuses) return header
+  if (!entries || !prevEntries || !recurring || !paid || !paidNext || !debts || recordCount === undefined || !cardStatuses) return header
 
   const s = summarize(entries)
   const prev = summarize(prevEntries)
@@ -53,9 +59,26 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
   const cur = currentMonth()
   const paidIds = new Set(paid.map((t) => t.recurringId))
   const pending = recurring
-    .filter((r) => r.active && !paidIds.has(r.id) && monthOfTime(r.createdAt) <= month)
+    .filter((r) => r.active && !paidIds.has(r.id) && monthOfTime(r.createdAt) <= month && dueInMonth(r, month))
     .sort((a, b) => a.day - b.day)
   const projected = s.net + sum(pending.map((r) => (r.type === 'income' ? r.amount : -r.amount)))
+  // Yıllık, 6 aylık gibi seyrek ödemeler bir ay önceden haber verilir; bu ayın bakiyesine katılmaz.
+  const nextMonth = addMonths(month, 1)
+  const paidNextIds = new Set(paidNext.map((t) => t.recurringId))
+  const upcoming = (month === cur ? recurring : [])
+    .filter((r) => r.active && (r.every ?? 1) > 1 && dueInMonth(r, nextMonth) && !paidNextIds.has(r.id))
+    .sort((a, b) => a.day - b.day)
+  // Bu ay ödenen düzenli ödemeler ve taksitler listeden kaybolmaz; tikle altta durur.
+  const recById = new Map(recurring.map((r) => [r.id, r]))
+  const paidRecs = paid
+    .filter((t) => t.recurringId && recById.has(t.recurringId))
+    .map((t) => ({ tx: t, rec: recById.get(t.recurringId!)! }))
+    .sort((a, b) => a.tx.date.localeCompare(b.tx.date))
+  const instRows = entries.filter((e) => e.inst).map((e) => ({ e, inst: e.inst!, done: isMonthPaid(e.inst!, month, cur) }))
+  const instTodo = instRows.filter((r) => !r.done)
+  const instDone = instRows.filter((r) => r.done)
+  const checkTotal = pending.length + paidRecs.length + instRows.length
+  const checkDone = paidRecs.length + instDone.length
   const todayDay = Number(today.slice(8))
   // Kesim günü girilmemiş kartlarda eskisi gibi yalnızca son ödeme günü hatırlatılır.
   const dueCards = month === cur ? accounts.filter((a) => !a.hidden && a.kind === 'credit' && !a.cutoffDay && a.dueDay && a.dueDay >= todayDay) : []
@@ -73,9 +96,18 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
   const rest = s.expense - sum(top.map((r) => r.spent))
   const segments = [...top.map((r) => ({ value: r.spent, color: r.cat.color })), { value: Math.max(rest, 0), color: '#94a3b8' }]
 
+  const debtSum = debtTotals(debts)
+  const debtLate = debts.some((d) => isOverdue(d, today))
+
   const lastBackup = typeof settings.lastBackupAt === 'number' ? settings.lastBackupAt : 0
   const showBackup = recordCount >= 15 && Date.now() - lastBackup > 30 * DAY_MS
   const showInstall = !isStandalone() && !settings.installHintDismissed
+
+  async function toggleInst(inst: Installment) {
+    const was = isMonthPaid(inst, month, cur)
+    await db.installments.update(inst.id, { paidMonths: togglePaidMonth(inst.paidMonths, month, cur) })
+    toast(was ? `${inst.title}: ödenmedi olarak işaretlendi` : `${inst.title} ödendi ✓`)
+  }
 
   function dueText(day: number, type: TxType = 'expense') {
     const date = dateInMonth(month, day)
@@ -156,15 +188,25 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
           <button type="button" onClick={() => goTab('more', 'backup')} className="flex w-full items-center gap-3 rounded-2xl border border-warn/40 bg-warn/10 p-3 text-left">
             <ShieldAlert size={22} className="shrink-0 text-warn" />
             <span className="min-w-0 flex-1 text-sm">
-              <b>Yedek al:</b> veriler yalnızca bu telefonda.{' '}
+              <b>Yedek al:</b> {getConfig() ? 'eşitleme bir yedek sayılmaz.' : 'veriler yalnızca bu telefonda.'}{' '}
               {lastBackup ? `Son yedek ${Math.floor((Date.now() - lastBackup) / DAY_MS)} gün önce.` : 'Henüz hiç yedek alınmadı.'}
             </span>
             <ChevronRight size={18} className="shrink-0 text-muted" />
           </button>
         )}
 
-        {(pending.length > 0 || dueCards.length > 0 || cardRows.length > 0) && (
-          <Card title="Bekleyenler" padded={false}>
+        {(checkTotal > 0 || upcoming.length > 0 || dueCards.length > 0 || cardRows.length > 0) && (
+          <Card
+            title="Bu ayın ödemeleri"
+            padded={false}
+            action={
+              checkTotal > 0 && (
+                <span className={cx('text-xs font-semibold', checkDone === checkTotal ? 'text-income' : 'text-muted')}>
+                  {checkDone}/{checkTotal} ödendi
+                </span>
+              )
+            }
+          >
             {pending.map((r) => {
               const date = dateInMonth(month, r.day)
               const auto = !!r.autoFrom && date >= today && date >= r.autoFrom && !(r.lastAuto && r.lastAuto >= month)
@@ -189,6 +231,40 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
                 </div>
               )
             })}
+            {instTodo.map(({ e, inst }) => (
+              <div key={e.key} className="flex items-center gap-3 px-4 py-3">
+                <button type="button" onClick={() => openInstallment(inst.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <CatBadge cat={catMap.get(inst.categoryId)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium">{inst.title}</span>
+                    <span className="block truncate text-xs text-muted">
+                      {e.closing ? 'Erken kapama' : `Taksit ${e.instIndex}/${inst.count}`} · gidere eklendi
+                    </span>
+                  </span>
+                  <span className="text-sm font-semibold tabular-nums">{formatTL(e.amount)}</span>
+                </button>
+                <button type="button" onClick={() => void toggleInst(inst)} className="rounded-full bg-primary px-3 py-1.5 text-xs font-semibold text-primary-fg active:scale-95">
+                  Öde
+                </button>
+              </div>
+            ))}
+            {upcoming.map((r) => (
+              <div key={`next-${r.id}`} className="flex items-center gap-3 px-4 py-3">
+                <CatBadge cat={catMap.get(r.categoryId)} />
+                <div className="min-w-0 flex-1">
+                  <div className="truncate font-medium">{r.title}</div>
+                  <div className="truncate text-xs text-muted">Yaklaşıyor · {shortDate(dateInMonth(nextMonth, r.day))}</div>
+                </div>
+                <div className={cx('text-sm font-semibold tabular-nums', r.type === 'income' && 'text-income')}>{formatTL(r.amount)}</div>
+                <button
+                  type="button"
+                  onClick={() => openAdd({ kind: 'recurring', rec: r, month: nextMonth })}
+                  className="rounded-full bg-surface-2 px-3 py-1.5 text-xs font-semibold text-primary active:scale-95"
+                >
+                  {r.type === 'income' ? 'Geldi' : 'Öde'}
+                </button>
+              </div>
+            ))}
             {cardRows.map((c) => {
               const d = c.unpaid ? statementDue(c.closed.due) : { text: `Dönem içi · kesim ${shortDate(c.open.cutoff)}`, warn: false }
               return (
@@ -228,29 +304,72 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
                 </div>
               </div>
             ))}
+            {instDone.map(({ e, inst }) => (
+              <div key={e.key} className="flex items-center gap-3 px-4 py-3">
+                <button type="button" onClick={() => openInstallment(inst.id)} className="flex min-w-0 flex-1 items-center gap-3 text-left">
+                  <CatBadge cat={catMap.get(inst.categoryId)} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-muted">{inst.title}</span>
+                    <span className="block truncate text-xs text-muted">
+                      {e.closing ? 'Erken kapama' : `Taksit ${e.instIndex}/${inst.count}`} · {formatTL(e.amount)}
+                    </span>
+                  </span>
+                </button>
+                <PaidMark label="Ödendi" onClick={month < cur ? undefined : () => void toggleInst(inst)} />
+              </div>
+            ))}
+            {paidRecs.map(({ tx, rec }) => (
+              <button key={tx.id} type="button" onClick={() => openAdd({ kind: 'tx', tx })} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2">
+                <CatBadge cat={catMap.get(tx.categoryId)} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium text-muted">{rec.title}</span>
+                  <span className="block truncate text-xs text-muted">
+                    {shortDate(tx.date)} · {formatTL(tx.amount)}
+                    {tx.id.startsWith('auto-') && ' · otomatik'}
+                  </span>
+                </span>
+                <PaidMark label={tx.type === 'income' ? 'Geldi' : 'Ödendi'} />
+              </button>
+            ))}
           </Card>
         )}
 
-        {s.installment > 0 && (
-          <button type="button" onClick={() => goTab('inst')} className="flex w-full items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4 text-left transition active:scale-[.99]">
+
+        {month === cur && (debtSum.lent > 0 || debtSum.borrowed > 0) && (
+          <button type="button" onClick={() => goTab('more', 'debts')} className="flex w-full items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4 text-left transition active:scale-[.99]">
             <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
-              <Layers size={20} />
+              <HandCoins size={20} />
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block font-medium">Bu ayın taksitleri</span>
-              <span className="block truncate text-xs text-muted">
-                {entries
-                  .filter((e) => e.inst)
-                  .map((e) => e.note)
-                  .join(', ')}
+              <span className="block font-medium">Borç ve alacak</span>
+              <span className={cx('block truncate text-xs', debtLate ? 'font-medium text-warn' : 'text-muted')}>
+                {debtLate ? 'Tarihi geçen var' : 'Gelir-gideri etkilemez'}
               </span>
             </span>
-            <span className="font-semibold tabular-nums">{formatTL(s.installment)}</span>
+            <span className="text-right text-xs tabular-nums">
+              {debtSum.lent > 0 && (
+                <span className="block">
+                  Alacak <b className="text-income">{formatTL(debtSum.lent)}</b>
+                </span>
+              )}
+              {debtSum.borrowed > 0 && (
+                <span className="block">
+                  Borç <b className="text-expense">{formatTL(debtSum.borrowed)}</b>
+                </span>
+              )}
+            </span>
             <ChevronRight size={18} className="shrink-0 text-muted" />
           </button>
         )}
 
-        <Card title="Harcamalar">
+        <Card
+          title="Harcamalar"
+          action={
+            <button type="button" onClick={() => goTab('more', 'reports')} className="text-sm font-semibold text-primary">
+              Raporlar
+            </button>
+          }
+        >
           {catRows.length === 0 ? (
             <EmptyState
               title={month === cur ? 'Bu ay henüz gider yok' : 'Bu ayda gider yok'}
@@ -352,5 +471,23 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
         </Card>
       </div>
     </>
+  )
+}
+
+/** Ödenen kalemin sağındaki tik; dokunulabiliyorsa işareti geri alır. */
+function PaidMark({ label, onClick }: { label: string; onClick?: () => void }) {
+  const body = (
+    <>
+      <Check size={14} strokeWidth={3} />
+      {label}
+    </>
+  )
+  const cls = 'flex shrink-0 items-center gap-1 rounded-full bg-income/12 px-2.5 py-1.5 text-xs font-semibold text-income'
+  return onClick ? (
+    <button type="button" onClick={onClick} aria-label={`${label}; geri almak için dokun`} className={cx(cls, 'active:scale-95')}>
+      {body}
+    </button>
+  ) : (
+    <span className={cls}>{body}</span>
   )
 }

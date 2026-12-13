@@ -435,8 +435,9 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
                     { value: 'next', label: `Gelecek ay (${monthName(addMonths(date.slice(0, 7), 1))})` },
                   ]}
                 />
-                <p className="text-xs text-muted">
-                  Son taksit {monthLabel(lastInstMonth)}. Her ay o ayın giderlerine kendiliğinden eklenir.
+                <p className="rounded-xl bg-primary/10 px-3 py-2 text-xs text-primary">
+                  {monthName(startMonth)}–{monthLabel(lastInstMonth)} arası her ay
+                  {amount > 0 && <b> {formatTL(Math.round(amount / count))}</b>} o ayın giderine kendiliğinden eklenir; ayrıca kayıt girmen gerekmez. Ödeyince Özet'te “Öde”ye dokunup tikleyebilirsin.
                 </p>
               </>
             )}

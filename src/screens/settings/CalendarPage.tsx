@@ -4,6 +4,7 @@ import { db } from '../../db'
 import { useData } from '../../data'
 import { useActions } from '../../actions'
 import { buildIcs, googleCalendarUrl, nextOccurrence, type Reminder } from '../../lib/ics'
+import { everyText } from '../../lib/recurring'
 import { shortDate, todayStr } from '../../lib/dates'
 import { formatTL } from '../../lib/money'
 import { isIOS } from '../../lib/install'
@@ -31,6 +32,8 @@ export function CalendarPage({ onBack }: { onBack: () => void }) {
         title: r.type === 'income' ? `${r.title} (gelir)` : `${r.title} ödemesi`,
         description: `${formatTL(r.amount)} · Kumbara'da Bekleyenler'den işaretle.`,
         day: r.day,
+        every: r.every,
+        anchor: r.anchor,
         card: false,
       })),
     ...accounts
@@ -76,7 +79,8 @@ export function CalendarPage({ onBack }: { onBack: () => void }) {
                   <div className="min-w-0 flex-1">
                     <div className="truncate font-medium">{it.title}</div>
                     <div className="text-xs text-muted">
-                      Her ayın {it.day}. günü{it.day > 28 ? ' (kısa aylarda son gün)' : ''} · sıradaki {shortDate(nextOccurrence(it.day, today))}
+                      {everyText(it) || `Her ayın ${it.day}. günü${it.day > 28 ? ' (kısa aylarda son gün)' : ''}`} · sıradaki{' '}
+                      {shortDate(nextOccurrence(it.day, today, it), true)}
                     </div>
                   </div>
                   <a

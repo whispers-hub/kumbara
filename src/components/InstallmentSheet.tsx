@@ -3,7 +3,7 @@ import { Check, Pencil, Trash2, Undo2 } from 'lucide-react'
 import { db } from '../db'
 import { useData } from '../data'
 import { useActions } from '../actions'
-import { occurrences, progress } from '../lib/installments'
+import { isMonthPaid, occurrences, progress, togglePaidMonth } from '../lib/installments'
 import { currentMonth, longDate, monthLabel } from '../lib/dates'
 import { formatTL } from '../lib/money'
 import { cx } from '../lib/util'
@@ -24,6 +24,13 @@ export function InstallmentSheet({ id, onClose }: { id: string; onClose: () => v
     if (!inst) return
     await db.installments.put({ ...inst, closedMonth: cur })
     toast('Kalan taksitler bu aya yazıldı')
+  }
+
+  async function togglePaid(month: string) {
+    if (!inst) return
+    const was = isMonthPaid(inst, month, cur)
+    await db.installments.update(inst.id, { paidMonths: togglePaidMonth(inst.paidMonths, month, cur) })
+    toast(was ? 'Ödenmedi olarak işaretlendi' : `${monthLabel(month)} taksiti ödendi ✓`)
   }
 
   async function undoClose() {
@@ -79,22 +86,33 @@ export function InstallmentSheet({ id, onClose }: { id: string; onClose: () => v
         {occ.map((o) => {
           const past = o.month < cur
           const now = o.month === cur
+          const done = isMonthPaid(inst, o.month, cur)
+          const mark = (
+            <span
+              className={cx(
+                'grid size-6 shrink-0 place-items-center rounded-full border-2',
+                done ? 'border-income bg-income text-white' : now ? 'border-primary bg-primary/10 text-primary' : 'border-line',
+              )}
+            >
+              {done && <Check size={13} strokeWidth={3} />}
+              {now && !done && <span className="size-2 rounded-full bg-primary" />}
+            </span>
+          )
           return (
             <li key={o.index} className="flex items-center gap-3 py-2.5">
-              <span
-                className={cx(
-                  'grid size-6 shrink-0 place-items-center rounded-full border-2',
-                  past ? 'border-income bg-income text-white' : now ? 'border-primary bg-primary/10 text-primary' : 'border-line',
-                )}
-              >
-                {past && <Check size={13} strokeWidth={3} />}
-                {now && <span className="size-2 rounded-full bg-primary" />}
-              </span>
+              {past ? (
+                mark
+              ) : (
+                <button type="button" onClick={() => void togglePaid(o.month)} aria-label={done ? 'Ödenmedi olarak işaretle' : 'Ödendi olarak işaretle'} className="-m-2 p-2 active:scale-90">
+                  {mark}
+                </button>
+              )}
               <div className="min-w-0 flex-1">
                 <div className="text-sm font-medium">{o.closing ? `Erken kapama (${o.index}–${inst.count}. taksitler)` : `${o.index}. taksit`}</div>
-                <div className="text-xs text-muted">
+                <div className={cx('text-xs', done && !past ? 'font-medium text-income' : 'text-muted')}>
                   {monthLabel(o.month)}
                   {now && ' · bu ay'}
+                  {done && !past && ' · ödendi'}
                 </div>
               </div>
               <div className={cx('text-sm tabular-nums', past ? 'text-muted' : 'font-semibold')}>{formatTL(o.amount)}</div>

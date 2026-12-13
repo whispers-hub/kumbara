@@ -1,5 +1,5 @@
 import { db } from '../db'
-import type { Account, Category, Installment, Recurring, Setting, Template, Transaction } from '../types'
+import type { Account, Category, Debt, Installment, Recurring, Setting, Template, Transaction } from '../types'
 import { currentMonth, dateInMonth } from './dates'
 import { instDay, occurrences } from './installments'
 
@@ -16,6 +16,8 @@ export interface BackupFile {
     settings: Setting[]
     /** 0.2 ile geldi; eski yedeklerde yok. */
     templates?: Template[]
+    /** 0.4 ile geldi; eski yedeklerde yok. */
+    debts?: Debt[]
   }
 }
 
@@ -32,6 +34,7 @@ export async function makeBackup(): Promise<BackupFile> {
       accounts: await db.accounts.toArray(),
       settings: await db.settings.toArray(),
       templates: await db.templates.toArray(),
+      debts: await db.debts.toArray(),
     },
   }
 }
@@ -64,6 +67,7 @@ export async function restoreBackup(b: BackupFile): Promise<void> {
     await db.accounts.bulkAdd(b.data.accounts)
     await db.settings.bulkAdd(b.data.settings)
     await db.templates.bulkAdd(Array.isArray(b.data.templates) ? b.data.templates : [])
+    await db.debts.bulkAdd(Array.isArray(b.data.debts) ? b.data.debts : [])
   })
 }
 

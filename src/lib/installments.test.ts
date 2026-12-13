@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Installment } from '../types'
-import { occurrenceInMonth, occurrences, progress } from './installments'
+import { occurrenceInMonth, occurrences, progress, isMonthPaid, togglePaidMonth } from './installments'
 
 const inst = (o: Partial<Installment> = {}): Installment => ({
   id: 'i1',
@@ -60,5 +60,16 @@ describe('ilerleme', () => {
     expect(p).toMatchObject({ paidCount: 2, paidAmount: 200000, remaining: 400000, monthly: 100000, lastMonth: '2026-06', finished: false })
     expect(progress(inst(), '2025-12').paidCount).toBe(0)
     expect(progress(inst(), '2027-01').finished).toBe(true)
+  })
+})
+
+describe('ödendi işareti', () => {
+  it('bu ayın taksiti işaretlenince ödenir, tekrar dokununca geri alınır', () => {
+    const list = togglePaidMonth(undefined, '2027-01', '2027-01')
+    expect(isMonthPaid({ paidMonths: list }, '2027-01', '2027-01')).toBe(true)
+    expect(isMonthPaid({ paidMonths: togglePaidMonth(list, '2027-01', '2027-01') }, '2027-01', '2027-01')).toBe(false)
+    // Geçmiş aylar ödenmiş sayılır; eski işaretler listede birikmez.
+    expect(isMonthPaid({}, '2026-12', '2027-01')).toBe(true)
+    expect(togglePaidMonth(['2026-11', '2027-01'], '2027-02', '2027-01')).toEqual(['2027-01', '2027-02'])
   })
 })

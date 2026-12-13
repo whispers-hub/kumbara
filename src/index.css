@@ -12,6 +12,9 @@
   --income: #059669;
   --expense: #e11d48;
   --warn: #d97706;
+  /* Grafiklerde gelir/gider: renk körlüğünde de ayrışan mavi-turuncu (yeşil-kırmızı ayrışmıyor). */
+  --chart-in: #2370cd;
+  --chart-out: #e76624;
   color-scheme: light;
 }
 
@@ -28,6 +31,8 @@
     --income: #34d399;
     --expense: #fb7185;
     --warn: #fbbf24;
+    --chart-in: #338ced;
+    --chart-out: #e76624;
     color-scheme: dark;
   }
 }

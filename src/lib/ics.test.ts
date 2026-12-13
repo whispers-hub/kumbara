@@ -68,3 +68,15 @@ describe('takvim dosyası', () => {
     expect(url.searchParams.get('text')).toBe('Kira ödemesi')
   })
 })
+
+describe('seyrek ödemeler', () => {
+  it('aralıklı tekrar kuralı yazar ve doğru aydan başlar', () => {
+    expect(rruleFor(15, 12)).toBe('FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=15')
+    expect(rruleFor(31, 6)).toBe('FREQ=MONTHLY;INTERVAL=6;BYMONTHDAY=28,29,30,31;BYSETPOS=-1')
+    expect(nextOccurrence(15, '2026-12-08', { every: 12, anchor: '2027-03' })).toBe('2027-03-15')
+    expect(nextOccurrence(15, '2027-03-20', { every: 12, anchor: '2027-03' })).toBe('2028-03-15')
+    const ics = buildIcs([{ uid: 'kasko', title: 'Kasko', description: '', day: 15, every: 12, anchor: '2027-03' }], '2026-12-08', new Date('2026-12-08T10:00:00Z'))
+    expect(ics).toContain('DTSTART;VALUE=DATE:20270315\r\n')
+    expect(ics).toContain('RRULE:FREQ=MONTHLY;INTERVAL=12;BYMONTHDAY=15\r\n')
+  })
+})

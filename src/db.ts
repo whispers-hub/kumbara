@@ -1,7 +1,16 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Account, Category, Installment, Recurring, Setting, Template, Transaction } from './types'
+import type { Account, Category, Debt, Installment, Recurring, Setting, Template, Transaction } from './types'
 import { DEFAULT_ACCOUNTS, DEFAULT_CATEGORIES } from './defaults'
 import { todayStr } from './lib/dates'
+
+/** Eşitlemede bekleyen bir değişiklik: hangi kaydın değiştiği ve ne zaman. */
+export interface SyncQueueItem {
+  /** `${tablo}|${id}` */
+  k: string
+  t: string
+  id: string
+  at: number
+}
 
 class KumbaraDB extends Dexie {
   transactions!: EntityTable<Transaction, 'id'>
@@ -11,6 +20,8 @@ class KumbaraDB extends Dexie {
   accounts!: EntityTable<Account, 'id'>
   settings!: EntityTable<Setting, 'key'>
   templates!: EntityTable<Template, 'id'>
+  debts!: EntityTable<Debt, 'id'>
+  syncq!: EntityTable<SyncQueueItem, 'k'>
 
   constructor() {
     super('kumbara')
@@ -36,6 +47,11 @@ class KumbaraDB extends Dexie {
             if (r.active) r.autoFrom = todayStr()
           }),
       )
+    // 0.4: borç-alacak defteri ve eşitleme kuyruğu (sunucuya gönderilecek değişikliklerin anahtarları)
+    this.version(4).stores({
+      debts: 'id',
+      syncq: 'k',
+    })
     this.on('populate', (tx) => {
       tx.table('categories').bulkAdd(DEFAULT_CATEGORIES)
       tx.table('accounts').bulkAdd(DEFAULT_ACCOUNTS)

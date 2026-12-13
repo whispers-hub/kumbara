@@ -3,3 +3,6 @@ dist
 dev-dist
 *.local
 .claude
+server/data
+server/*.log*
+__pycache__

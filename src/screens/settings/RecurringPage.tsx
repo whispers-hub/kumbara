@@ -8,7 +8,7 @@ import type { Person, Recurring, TxType } from '../../types'
 import { formatTL, kurusToRaw, parseAmount } from '../../lib/money'
 import { addMonths, currentMonth, monthLabel, todayStr } from '../../lib/dates'
 import { instDay, progress } from '../../lib/installments'
-import { installmentFromRecurring } from '../../lib/recurring'
+import { EVERY_OPTIONS, everyText, installmentFromRecurring, nextDueMonth } from '../../lib/recurring'
 import { cx, uid } from '../../lib/util'
 import { CatBadge, ConfirmButton, EmptyState, Field, Page, Segmented, Sheet, Toggle, inputClass } from '../../components/ui'
 
@@ -24,9 +24,11 @@ export function RecurringPage({ onBack }: { onBack: () => void }) {
     .filter((x) => !x.p.finished)
     .sort((a, b) => instDay(a.i) - instDay(b.i))
 
-  const sections: { type: TxType; title: string }[] = [
-    { type: 'expense', title: 'Ödemeler' },
-    { type: 'income', title: 'Gelirler' },
+  const periodic = (r: Recurring) => (r.every ?? 1) > 1
+  const sections: { key: string; title: string; filter: (r: Recurring) => boolean }[] = [
+    { key: 'expense', title: 'Ödemeler', filter: (r) => r.type === 'expense' && !periodic(r) },
+    { key: 'income', title: 'Gelirler', filter: (r) => r.type === 'income' && !periodic(r) },
+    { key: 'periodic', title: 'Yıllık ve dönemsel', filter: periodic },
   ]
 
   return (
@@ -58,11 +60,12 @@ export function RecurringPage({ onBack }: { onBack: () => void }) {
       )}
 
       {list &&
-        sections.map(({ type, title }) => {
-          const items = list.filter((r) => r.type === type).sort((a, b) => a.day - b.day)
+        sections.map(({ key, title, filter }) => {
+          const due = (r: Recurring) => `${nextDueMonth(r, cur)}-${String(r.day).padStart(2, '0')}`
+          const items = list.filter(filter).sort((a, b) => due(a).localeCompare(due(b)))
           if (!items.length) return null
           return (
-            <section key={type} className="mt-5">
+            <section key={key} className="mt-5">
               <h2 className="mb-2 px-1 text-sm font-semibold text-muted">{title}</h2>
               <div className="divide-y divide-line/70 overflow-hidden rounded-2xl border border-line/60 bg-surface">
                 {items.map((r) => (
@@ -71,10 +74,10 @@ export function RecurringPage({ onBack }: { onBack: () => void }) {
                     <div className="min-w-0 flex-1">
                       <div className="truncate font-medium">{r.title}</div>
                       <div className="truncate text-xs text-muted">
-                        {[!r.active ? 'Durduruldu' : r.autoFrom ? 'Otomatik' : 'Elle', `ayın ${r.day}. günü`, accMap.get(r.accountId)?.name].filter(Boolean).join(' · ')}
+                        {[!r.active ? 'Durduruldu' : r.autoFrom ? 'Otomatik' : 'Elle', everyText(r) || `ayın ${r.day}. günü`, accMap.get(r.accountId)?.name].filter(Boolean).join(' · ')}
                       </div>
                     </div>
-                    <span className={cx('font-semibold tabular-nums', type === 'income' && 'text-income')}>{formatTL(r.amount)}</span>
+                    <span className={cx('font-semibold tabular-nums', r.type === 'income' && 'text-income')}>{formatTL(r.amount)}</span>
                     <ChevronRight size={18} className="text-muted" />
                   </button>
                 ))}
@@ -125,15 +128,17 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
   const [plan, setPlan] = useState<'ongoing' | 'inst'>('ongoing')
   const [count, setCount] = useState('12')
   const [start, setStart] = useState<string>()
-  const [error, setError] = useState('')
+  const [every, setEvery] = useState(rec?.every ?? 1)
   const cur = currentMonth()
+  const [anchor, setAnchor] = useState(rec?.anchor ? nextDueMonth(rec, cur) : cur)
+  const [error, setError] = useState('')
   const paidThisMonth = useLiveQuery(
     () => (rec ? db.transactions.where('recurringMonth').equals(cur).filter((t) => t.recurringId === rec.id).count() : 0),
     [rec?.id, cur],
   )
 
   const cats = categories.filter((c) => c.type === type && (!c.hidden || c.id === categoryId))
-  const isInst = type === 'expense' && plan === 'inst'
+  const isInst = type === 'expense' && plan === 'inst' && every === 1
   const n = Number(count)
   // Bu ayki ödeme zaten kaydedildiyse taksitler gelecek aydan başlar, aynı ay iki kez yazılmaz.
   const startMonth = start ?? (paidThisMonth ? addMonths(cur, 1) : cur)
@@ -167,6 +172,8 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
       person,
       active,
       createdAt: rec?.createdAt ?? Date.now(),
+      every: every > 1 ? every : undefined,
+      anchor: every > 1 ? anchor : undefined,
       // Yeni açılan ya da yeniden başlatılan otomatik kayıt geçmiş ayları doldurmaz.
       autoFrom: auto ? (rec?.active && rec.autoFrom) || todayStr() : undefined,
     })
@@ -198,7 +205,7 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
           <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder={type === 'income' ? 'ör. Maaş' : 'ör. Kira'} className={inputClass} maxLength={60} />
         </Field>
         <div className="grid grid-cols-2 gap-3">
-          <Field label="Aylık tutar (₺)">
+          <Field label={every > 1 ? 'Tutar (₺)' : 'Aylık tutar (₺)'}>
             <input value={amount} onChange={(e) => setAmount(e.target.value)} inputMode="decimal" placeholder="0" className={cx(inputClass, 'tabular-nums')} />
           </Field>
           <Field label="Ayın kaçında?">
@@ -211,7 +218,41 @@ function RecurringSheet({ rec, onClose }: { rec?: Recurring; onClose: () => void
             </select>
           </Field>
         </div>
-        {type === 'expense' && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Sıklık">
+            <select
+              value={every}
+              onChange={(e) => {
+                setEvery(Number(e.target.value))
+                setPlan('ongoing')
+              }}
+              className={inputClass}
+            >
+              {EVERY_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </Field>
+          {every > 1 && (
+            <Field label="Sıradaki ödeme ayı">
+              <select value={anchor} onChange={(e) => setAnchor(e.target.value)} className={inputClass}>
+                {Array.from({ length: 12 }, (_, i) => addMonths(cur, i)).map((m) => (
+                  <option key={m} value={m}>
+                    {monthLabel(m)}
+                  </option>
+                ))}
+              </select>
+            </Field>
+          )}
+        </div>
+        {every > 1 && (
+          <p className="rounded-xl bg-surface-2 px-3 py-2.5 text-xs text-muted">
+            {everyText({ every, anchor, day })}. Yalnızca ödeme aylarında özete düşer; bir ay önceden “yaklaşan” olarak görünür. Kasko, sigorta, MTV, emlak vergisi gibi ödemeler için.
+          </p>
+        )}
+        {type === 'expense' && every === 1 && (
           <Field label="Süre">
             <Segmented
               value={plan}

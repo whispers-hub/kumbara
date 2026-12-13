@@ -1,0 +1,41 @@
+KUMBARA ESITLEME SUNUCUSU - KURULUM
+===================================
+
+Gerekenler: Python 3.9 veya ustu (python.org, kurarken "Add python.exe to PATH" isaretli).
+Ek paket gerekmez.
+
+1) Bu klasoru VDS'e kopyala (ornek: C:\Kumbara\server).
+
+2) otomatik_baslat.bat -> sag tik -> Yonetici olarak calistir.
+   Windows acilinca sunucu kendiliginden baslar, cokerse yeniden acilir.
+   "Gorev simdi baslatilsin mi?" sorusuna E de. Ekranda ERISIM KODU yazar
+   (data\erisim_kodu.txt dosyasinda da durur).
+
+3) https://tailscale.com/download adresinden Tailscale'i VDS'e kur ve oturum ac.
+
+4) tailscale_funnel.bat dosyasini calistir.
+   Ilk seferde Funnel izni icin bir baglanti cikarsa tarayicida acip onayla,
+   sonra dosyayi yeniden calistir. Ekranda su sekilde bir adres gorunur:
+       https://makine-adi.xxxx.ts.net
+   Bu, telefonlara yazacagin SUNUCU ADRESI.
+
+5) Telefonda Kumbara > Diger > Ortak kullanim:
+   Sunucu adresi + erisim kodu -> Baglan.
+   Sunucu bossa bu telefondaki kayitlar yuklenir.
+
+6) Ayni sayfadaki "Davet baglantisini paylas" ile esine gonder.
+   Esin baglantiyi acip Baglan'a dokunur; kayitlar onun telefonuna iner.
+   (iPhone'da ana ekrana eklenmis uygulama Safari'de acilan baglantiyi gormez;
+   adresi ve kodu uygulamada elle yaz.)
+
+Diger dosyalar
+--------------
+baslat.bat           Sunucuyu bu pencerede calistirir (deneme icin).
+durdur.bat           Calisan sunucuyu kapatir.
+kod_yenile.bat       Erisim kodunu degistirir; iki telefona yeni kodu girmen gerekir.
+otomatik_baslat.bat kaldir   Baslangic gorevini siler.
+kumbara_sync.log     Sunucu gunlugu.
+data\kumbara.db      Tum veriler. Arada bir yedegini almak iyi olur.
+
+Not: Sunucu yalnizca bu bilgisayardan (127.0.0.1:8795) dinler; disariya port acman gerekmez.
+Telefonlar sunucuya Tailscale Funnel'in https adresi uzerinden ulasir.

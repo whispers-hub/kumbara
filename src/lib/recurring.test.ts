@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Recurring } from '../types'
-import { autoMonths, installmentFromRecurring } from './recurring'
+import { autoMonths, dueInMonth, everyText, installmentFromRecurring, nextDueMonth } from './recurring'
 import { occurrences, progress } from './installments'
 
 const rec = (over: Partial<Recurring> = {}): Recurring => ({
@@ -58,5 +58,34 @@ describe('taksitli düzenli ödeme', () => {
     const p = progress(inst, '2026-12')
     expect(p.paidCount).toBe(5)
     expect(p.remaining).toBe(19 * 412_345)
+  })
+})
+
+describe('yıllık ve dönemsel ödemeler', () => {
+  const kasko = { every: 12, anchor: '2027-03', day: 15 }
+  const mtv = { every: 6, anchor: '2027-01', day: 31 }
+
+  it('yalnızca ödeme aylarına düşer', () => {
+    expect(dueInMonth(kasko, '2027-03')).toBe(true)
+    expect(dueInMonth(kasko, '2028-03')).toBe(true)
+    expect(dueInMonth(kasko, '2027-04')).toBe(false)
+    expect(dueInMonth(kasko, '2026-03')).toBe(false)
+    expect(dueInMonth(mtv, '2027-07')).toBe(true)
+    expect(dueInMonth({}, '2027-04')).toBe(true)
+  })
+  it('sıradaki ödeme ayını bulur', () => {
+    expect(nextDueMonth(kasko, '2026-12')).toBe('2027-03')
+    expect(nextDueMonth(kasko, '2027-04')).toBe('2028-03')
+    expect(nextDueMonth(mtv, '2027-02')).toBe('2027-07')
+    expect(nextDueMonth({}, '2027-02')).toBe('2027-02')
+  })
+  it('sıklığı kısaca yazar', () => {
+    expect(everyText(kasko)).toBe('Yılda bir · 15 Mar')
+    expect(everyText({ ...mtv, anchor: '2027-07' })).toBe('6 ayda bir · 31 Oca, Tem')
+    expect(everyText({ day: 5 })).toBe('')
+  })
+  it('otomatik kayıt yalnızca ödeme aylarında yapılır', () => {
+    expect(autoMonths(rec({ ...kasko, autoFrom: '2026-12-08' }), '2027-03-20')).toEqual(['2027-03'])
+    expect(autoMonths(rec({ ...kasko, autoFrom: '2026-12-08' }), '2027-02-20')).toEqual([])
   })
 })

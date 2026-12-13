@@ -29,6 +29,13 @@ export default defineConfig({
           { src: 'pwa-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
           { src: 'maskable-icon-512x512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
         ],
+        // Android'de simgeye basılı tutunca çıkan kısayollar; App.tsx adresteki ?ac= değerini okur.
+        shortcuts: [
+          { name: 'Gider ekle', short_name: 'Gider', url: './?ac=gider', icons: [{ src: 'shortcut-gider.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Gelir ekle', short_name: 'Gelir', url: './?ac=gelir', icons: [{ src: 'shortcut-gelir.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Taksit ekle', short_name: 'Taksit', url: './?ac=taksit', icons: [{ src: 'shortcut-taksit.png', sizes: '192x192', type: 'image/png' }] },
+          { name: 'Raporlar', short_name: 'Rapor', url: './?ac=rapor', icons: [{ src: 'shortcut-rapor.png', sizes: '192x192', type: 'image/png' }] },
+        ],
       },
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,ico}'],

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BellRing, ChevronRight, CreditCard, Download, Repeat, Smartphone, Star, Tags, Trash2, Users, type LucideIcon } from 'lucide-react'
+import { BarChart3, BellRing, ChevronRight, CloudCog, CreditCard, Download, HandCoins, Repeat, Smartphone, Star, Tags, Trash2, Users, type LucideIcon } from 'lucide-react'
 import { db, setSetting } from '../db'
 import { useData } from '../data'
 import { useActions, type MoreView } from '../actions'
@@ -12,17 +12,24 @@ import { AccountsPage } from './settings/AccountsPage'
 import { BackupPage } from './settings/BackupPage'
 import { TemplatesPage } from './settings/TemplatesPage'
 import { CalendarPage } from './settings/CalendarPage'
+import { ReportsPage } from './Reports'
+import { DebtsPage } from './Debts'
+import { SyncPage } from './settings/SyncPage'
+import { getConfig, useSyncStatus } from '../lib/sync'
 import { VERSION } from '../version'
 
 export function More({ view, setView }: { view: MoreView | null; setView: (v: MoreView | null) => void }) {
   const { toast } = useActions()
   const back = () => setView(null)
+  useSyncStatus()
+  const syncOn = !!getConfig()
 
   async function wipe() {
-    await db.transaction('rw', [db.transactions, db.installments, db.recurring], async () => {
+    await db.transaction('rw', [db.transactions, db.installments, db.recurring, db.debts], async () => {
       await db.transactions.clear()
       await db.installments.clear()
       await db.recurring.clear()
+      await db.debts.clear()
     })
     toast('Tüm kayıtlar silindi')
   }
@@ -32,12 +39,19 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
       <ScreenHeader title="Diğer" />
       <div className="mx-auto max-w-md space-y-4 px-4 pb-32 pt-1">
         <Group>
-          <Row icon={Repeat} label="Düzenli ödemeler ve gelirler" hint="Kira, faturalar, abonelikler, maaş" onClick={() => setView('recurring')} />
+          <Row icon={BarChart3} label="Raporlar" hint="12 aylık gelir-gider, nereye gidiyor" onClick={() => setView('reports')} />
+          <Row icon={HandCoins} label="Borç ve alacak" hint="Kime ne verdin, kimden ne aldın" onClick={() => setView('debts')} />
+        </Group>
+        <Group>
+          <Row icon={Repeat} label="Düzenli ödemeler ve gelirler" hint="Kira, faturalar, maaş, kasko, MTV" onClick={() => setView('recurring')} />
           <Row icon={Tags} label="Kategoriler ve bütçeler" hint="Aylık harcama sınırları" onClick={() => setView('categories')} />
           <Row icon={CreditCard} label="Hesaplar ve kartlar" hint="Nakit, banka ve kredi kartları, ekstreler" onClick={() => setView('accounts')} />
           <Row icon={Star} label="Hızlı kayıt şablonları" hint="Ekmek, otobüs, kahve gibi sık girilenler" onClick={() => setView('templates')} />
           <Row icon={BellRing} label="Takvim hatırlatmaları" hint="Ödeme günlerini telefon takvimine ekle" onClick={() => setView('calendar')} />
           <Row icon={Users} label="Kişiler" hint="Senin ve eşinin adı" onClick={() => setView('people')} />
+        </Group>
+        <Group>
+          <Row icon={CloudCog} label="Ortak kullanım (eşitleme)" hint={syncOn ? 'Açık · eşinle aynı veriler' : 'Eşinle iki telefonda aynı veriler'} onClick={() => setView('sync')} />
         </Group>
         <Group>
           <Row icon={Download} label="Yedekleme ve Excel" hint="Yedek al, geri yükle, dışa aktar" onClick={() => setView('backup')} />
@@ -46,7 +60,7 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
         <Group>
           <ConfirmButton
             onConfirm={() => void wipe()}
-            confirm="Emin misin? Kayıtlar, taksitler ve düzenli ödemeler silinir"
+            confirm={syncOn ? 'Emin misin? Eşinin telefonundan da silinir' : 'Emin misin? Kayıtlar, taksitler, düzenli ödemeler ve borç-alacak silinir'}
             className="flex w-full items-center gap-3 px-4 py-3.5 text-left font-medium text-expense"
             armedClassName="bg-expense/10"
           >
@@ -59,6 +73,9 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
         <p className="text-center text-xs text-muted">Kumbara {VERSION} · internetsiz çalışır, veriler bu cihazda kalır</p>
       </div>
 
+      {view === 'reports' && <ReportsPage onBack={back} />}
+      {view === 'debts' && <DebtsPage onBack={back} />}
+      {view === 'sync' && <SyncPage onBack={back} />}
       {view === 'recurring' && <RecurringPage onBack={back} />}
       {view === 'categories' && <CategoriesPage onBack={back} />}
       {view === 'accounts' && <AccountsPage onBack={back} />}

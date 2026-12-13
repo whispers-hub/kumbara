@@ -45,6 +45,17 @@ export function occurrenceInMonth(inst: Installment, month: string): Occurrence 
   return occurrences(inst).find((o) => o.month === month)
 }
 
+/** Taksit o ay ödendi mi: geçmiş aylar ödenmiş sayılır, bu ay ve sonrası işaretlenince ödenir. */
+export function isMonthPaid(inst: Pick<Installment, 'paidMonths'>, month: string, cur: string): boolean {
+  return month < cur || !!inst.paidMonths?.includes(month)
+}
+
+/** İşaretliyse kaldırır, değilse ekler; geçmişte kalan işaretler atılır. */
+export function togglePaidMonth(list: string[] | undefined, month: string, cur: string): string[] {
+  const keep = (list ?? []).filter((m) => m >= cur && m !== month)
+  return list?.includes(month) ? keep : [...keep, month].sort()
+}
+
 export interface Progress {
   paidCount: number
   paidAmount: number

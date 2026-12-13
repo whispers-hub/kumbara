@@ -3,6 +3,7 @@ import { ArrowLeftRight, Ellipsis, House, Layers, Plus, type LucideIcon } from '
 import { ActionsContext, type Actions, type AddInit, type MoreView, type Tab } from './actions'
 import { currentMonth } from './lib/dates'
 import { useAutoRecurring } from './lib/hooks'
+import { takeInviteFromUrl, useSyncLoop } from './lib/sync'
 import { cx } from './lib/util'
 import { Summary } from './screens/Summary'
 import { Transactions } from './screens/Transactions'
@@ -43,6 +44,28 @@ export default function App() {
     }),
     [],
   )
+
+  // Ana ekran kısayolu (?ac=gider) bir kez işlenir, adres temizlenir ki yenileyince tekrar açılmasın.
+  useEffect(() => {
+    const url = new URL(location.href)
+    const ac = url.searchParams.get('ac')
+    if (!ac) return
+    url.searchParams.delete('ac')
+    history.replaceState(history.state, '', url)
+    if (ac === 'gider' || ac === 'gelir') actions.openAdd({ kind: 'new', type: ac === 'gelir' ? 'income' : 'expense' })
+    else if (ac === 'taksit') actions.openAdd({ kind: 'new', installment: true })
+    else if (ac === 'rapor') actions.goTab('more', 'reports')
+  }, [actions])
+
+  // Eşin gönderdiği davet bağlantısı (#esitle=...) Ortak kullanım sayfasını doldurulmuş açar.
+  useEffect(() => {
+    const check = () => takeInviteFromUrl() && actions.goTab('more', 'sync')
+    check()
+    window.addEventListener('hashchange', check)
+    return () => window.removeEventListener('hashchange', check)
+  }, [actions])
+
+  useSyncLoop()
 
   useAutoRecurring((titles) =>
     actions.toast(titles.length === 1 ? `${titles[0]} otomatik kaydedildi` : `${titles.length} düzenli kayıt otomatik eklendi`),

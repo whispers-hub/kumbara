@@ -55,6 +55,8 @@ export interface Installment {
   person: Person
   /** Erken kapatıldıysa kalan tutarın tek seferde düştüğü ay */
   closedMonth?: string
+  /** “Ödendi” diye işaretlenen aylar (YYYY-MM); geçmiş aylar zaten ödenmiş sayılır */
+  paidMonths?: string[]
   createdAt: number
 }
 
@@ -73,6 +75,35 @@ export interface Recurring {
   autoFrom?: string
   /** Otomatik kaydın en son işlediği ay, YYYY-MM */
   lastAuto?: string
+  /** Kaç ayda bir: yok ya da 1 = her ay, 12 = yılda bir (kasko, MTV gibi) */
+  every?: number
+  /** `every` > 1 ise ödemenin düştüğü aylardan biri, YYYY-MM */
+  anchor?: string
+}
+
+export type DebtKind = 'lent' | 'borrowed'
+
+export interface DebtPayment {
+  id: string
+  amount: number
+  /** YYYY-MM-DD */
+  date: string
+}
+
+/** Borç-alacak defteri; aylık gelir-gideri etkilemez. */
+export interface Debt {
+  id: string
+  /** lent: ben verdim (alacağım), borrowed: ben aldım (borcum) */
+  kind: DebtKind
+  who: string
+  amount: number
+  /** YYYY-MM-DD */
+  date: string
+  /** Söz verilen geri ödeme tarihi, YYYY-MM-DD */
+  due?: string
+  note: string
+  payments: DebtPayment[]
+  createdAt: number
 }
 
 /** Hızlı kayıt şablonu: "Ekmek 15 ₺" gibi sık girilenler. amount 0 ise tutar boş gelir. */

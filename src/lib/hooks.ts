@@ -6,7 +6,6 @@ import { addDays, addMonths, dateInMonth, todayStr } from './dates'
 import { buildEntries, buildRangeEntries } from './month'
 import { autoMonths } from './recurring'
 import { hasStatement, lastClosedMonth, statementOf, statementTotal, type Statement } from './statement'
-import { uid } from './util'
 
 /** Ayın kayıtları ve o aya düşen taksitler; veri değişince kendiliğinden yenilenir. */
 export function useMonthEntries(month: string) {
@@ -15,6 +14,15 @@ export function useMonthEntries(month: string) {
     const insts = await db.installments.toArray()
     return buildEntries(month, txs, insts)
   }, [month])
+}
+
+/** İki tarih arasındaki (ikisi dahil) kayıtlar ve o günlere düşen taksitler; raporlar için. */
+export function useRangeEntries(start: string, end: string) {
+  return useLiveQuery(async () => {
+    const txs = await db.transactions.where('date').between(start, end, true, true).toArray()
+    const insts = await db.installments.toArray()
+    return buildRangeEntries(start, end, txs, insts)
+  }, [start, end])
 }
 
 export function useStatementEntries(accountId: string, s: Statement) {
@@ -71,8 +79,9 @@ export async function runAutoRecurring(today: string): Promise<string[]> {
       for (const m of months) {
         const done = await db.transactions.where('recurringMonth').equals(m).filter((t) => t.recurringId === r.id).count()
         if (done) continue
-        await db.transactions.add({
-          id: uid(),
+        // Sabit kimlik: iki telefon aynı ayı birlikte kaydederse eşitlemede tek kayıt kalır.
+        await db.transactions.put({
+          id: `auto-${r.id}-${m}`,
           type: r.type,
           amount: r.amount,
           categoryId: r.categoryId,
