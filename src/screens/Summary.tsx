@@ -13,7 +13,7 @@ import { isMonthPaid, togglePaidMonth } from '../lib/installments'
 import { getConfig } from '../lib/sync'
 import { debtTotals, isOverdue } from '../lib/debts'
 import { addMonths, currentMonth, dateInMonth, daysBetween, monthLabel, monthOfTime, shortDate, todayStr } from '../lib/dates'
-import { formatTL } from '../lib/money'
+import { approxTL, formatTL } from '../lib/money'
 import { cx, sum } from '../lib/util'
 import { isStandalone } from '../lib/install'
 import { Card, CatBadge, Donut, EmptyState, MonthSwitcher, ProgressBar, ScreenHeader } from '../components/ui'
@@ -21,6 +21,9 @@ import { EntryRow } from '../components/EntryRow'
 import { LimitMeter } from '../components/LimitMeter'
 import { GoalRow } from './Goals'
 import { goalPlan, sortGoals } from '../lib/goals'
+import { sortWarranties, warrantyLevel } from '../lib/warranty'
+import { monthEndParts, useForecast } from './Forecast'
+import { WarrantyRow } from './Warranties'
 
 const DAY_MS = 86_400_000
 
@@ -43,6 +46,8 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
   const goals = useLiveQuery(() => db.goals.toArray(), [])
   const recordCount = useLiveQuery(async () => (await db.transactions.count()) + (await db.installments.count()), [])
   const cardStatuses = useCardStatuses(accounts, todayStr())
+  const forecast = useForecast(0)
+  const warranties = useLiveQuery(() => db.warranties.toArray(), [])
 
   const header = (
     <ScreenHeader
@@ -103,6 +108,8 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
 
   const debtSum = debtTotals(debts)
   const debtLate = debts.some((d) => isOverdue(d, today))
+  const fc = month === cur && forecast && (forecast.rate || forecast.pendingCount) ? forecast : undefined
+  const endingWarranties = month === cur && warranties ? sortWarranties(warranties, today).filter((w) => warrantyLevel(w, today) === 'soon') : []
   const activeGoals = month === cur ? sortGoals(goals, today).filter((g) => !goalPlan(g, today).done) : []
 
   const lastBackup = typeof settings.lastBackupAt === 'number' ? settings.lastBackupAt : 0
@@ -340,6 +347,19 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
           </Card>
         )}
 
+        {fc && (
+          <Card
+            title="Ay sonu tahmini"
+            action={
+              <button type="button" onClick={() => goTab('more', 'forecast')} className="text-sm font-semibold text-primary">
+                Gelecek aylar
+              </button>
+            }
+          >
+            <div className={cx('text-2xl font-bold tabular-nums', fc.end.end < 0 ? 'text-expense' : 'text-income')}>{approxTL(fc.end.end)}</div>
+            <div className="mt-0.5 text-xs text-muted">{monthEndParts(fc).join(' · ')}</div>
+          </Card>
+        )}
 
         {limitCards.length > 0 && (
           <Card title="Kart limitleri" padded={false}>
@@ -397,6 +417,22 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
           >
             {activeGoals.slice(0, 3).map((g) => (
               <GoalRow key={g.id} goal={g} plan={goalPlan(g, today)} onClick={() => goTab('more', 'goals')} />
+            ))}
+          </Card>
+        )}
+
+        {endingWarranties.length > 0 && (
+          <Card
+            title="Garantisi bitiyor"
+            padded={false}
+            action={
+              <button type="button" onClick={() => goTab('more', 'warranties')} className="text-sm font-semibold text-primary">
+                Tümü
+              </button>
+            }
+          >
+            {endingWarranties.map((w) => (
+              <WarrantyRow key={w.id} w={w} today={today} onClick={() => goTab('more', 'warranties')} />
             ))}
           </Card>
         )}

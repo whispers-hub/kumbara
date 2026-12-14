@@ -9,6 +9,11 @@ export function formatTL(kurus: number, opts: { signed?: boolean } = {}): string
   return `${sign}${body} ₺`
 }
 
+/** Tahmini tutar: liraya yuvarlanır, başına ≈ konur ("≈ −22.310 ₺"). */
+export function approxTL(kurus: number, opts: { signed?: boolean } = {}): string {
+  return `≈ ${formatTL(Math.round(kurus / 100) * 100, opts)}`
+}
+
 /** Tuş takımındaki ham metin ("1250,5") → kuruş */
 export function rawToKurus(raw: string): number {
   if (!raw) return 0

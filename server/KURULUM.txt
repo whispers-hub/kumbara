@@ -31,7 +31,8 @@ Ek paket gerekmez.
 TELEGRAM HATIRLATMALARI (istege bagli)
 --------------------------------------
 Her gun secilen saatte (varsayilan 09:00) o gunun, yarinin ve 3 gun sonrasinin
-odemelerini ve gecikenleri Telegram'dan yazar.
+odemelerini ve gecikenleri Telegram'dan yazar. Garantisi bitecek urunleri 30 ve 7 gun
+kala yazar; ayin 1'inde gecen ayin ozetini gonderir. Bota harcama da yazabilirsin.
 
 7) Telefonda Telegram'i ac, @BotFather'i bul, /newbot yaz.
    Bota bir ad ver (ornek: Kumbara Evimiz), sonra "bot" ile biten bir kullanici adi
@@ -46,13 +47,25 @@ odemelerini ve gecikenleri Telegram'dan yazar.
 9) Iki telefonda da: Kumbara > Diger > Ortak kullanim > Telegram hatirlatmalari >
    "Telegram'a katil". Telegram acilinca BASLAT'a dokun.
    Ayni yerden mesaj saatini sec, "Deneme mesaji gonder" ile dene.
-   Botta /bugun yazarsan onumuzdeki 7 gunu, /durdur yazarsan kapatir.
+   Botta /bugun yazarsan onumuzdeki 7 gunu, /ozet bu ayi, /gecenay gecen ayi,
+   /durdur yazarsan hatirlatmalari kapatir.
+
+10) Bota kayit yazmak (katildiktan sonra):
+       market 250
+       dun benzin 1.250,50 kredi
+       +50000 maas            (basinda + olan gelir)
+       12.12 eczane 85,90 ortak
+   Ilk kayitta "kimin harcamasi" diye sorar, bir kez sec. Yanlis girersen
+   "Geri al" dugmesine dokun. Fis fotografi gonderirsen son 15 dakikada yazdigin
+   kayda eklenir; fotografin aciklamasina "a101 120" yazarsan fotografli yeni kayit olur.
 
 ESKI SURUMDEN GUNCELLEME
 ------------------------
-0.4 ile kurduysan: durdur.bat -> bu klasordeki dosyalari VDS'teki server klasorunun
-ustune kopyala (data klasorune dokunma) -> sunucuyu yeniden baslat
+0.4 ya da 0.5 ile kurduysan: durdur.bat -> bu klasordeki dosyalari VDS'teki server
+klasorunun ustune kopyala (data klasorune dokunma) -> sunucuyu yeniden baslat
 (otomatik_baslat.bat ya da Windows'u yeniden baslat).
+0.6 icin bu guncelleme SART: yeni kayit.py dosyasi da kopyalanmali. Eski sunucu
+garantileri kabul etmez ve telefonlarin esitlemesi takilir.
 
 Diger dosyalar
 --------------

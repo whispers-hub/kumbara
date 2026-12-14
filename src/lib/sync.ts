@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { db, type SyncQueueItem } from '../db'
 
 /** Eşinle paylaşılan tablolar. `syncq` (kuyruk) bu telefona özel. */
-export const SYNC_TABLES = ['transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'goals', 'settings'] as const
+export const SYNC_TABLES = ['transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'goals', 'warranties', 'settings'] as const
 /** Telefona özel ayarlar: eşitlenmez (son seçilen hesap/kişi gibi). */
 export const LOCAL_SETTINGS = new Set(['lastAccountId', 'lastPerson', 'installHintDismissed', 'lastBackupAt'])
 
@@ -17,7 +17,7 @@ export interface SyncConfig {
 }
 
 /** SYNC_TABLES'a tablo eklenince artar: eski sürüm yeni tablonun kayıtlarını atlamış olabilir. */
-const SCHEMA = 2
+const SCHEMA = 3
 
 export interface Change {
   t: string
@@ -64,6 +64,11 @@ function saveConfig(c: SyncConfig | null) {
 
 export function getConfig(): SyncConfig | null {
   return config
+}
+
+/** Bu telefondaki veriler silinince: bir sonraki eşitleme her şeyi sunucudan baştan indirir. */
+export function forgetSyncProgress(): void {
+  if (config) saveConfig({ ...config, lastSeq: 0 })
 }
 
 let status: SyncStatus = config ? { state: 'idle', lastAt: config.lastAt } : { state: 'off' }

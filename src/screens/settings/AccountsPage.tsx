@@ -7,12 +7,20 @@ import { KIND_ICON, KIND_LABEL } from '../../icons'
 import type { Account, AccountKind } from '../../types'
 import { cx, uid } from '../../lib/util'
 import { formatTL, kurusToRaw, parseAmount } from '../../lib/money'
+import { payDateFor } from '../../lib/statement'
+import { daysBetween, shortDate, todayStr } from '../../lib/dates'
 import { Field, Page, Segmented, Sheet, Toggle, inputClass } from '../../components/ui'
 
 export function AccountsPage({ onBack }: { onBack: () => void }) {
-  const { accounts } = useData()
+  const { accounts, names } = useData()
   const { openStatement } = useActions()
   const [edit, setEdit] = useState<Account | 'new' | null>(null)
+  const today = todayStr()
+  const payCards = accounts
+    .filter((a) => !a.hidden)
+    .map((acc) => ({ acc, due: payDateFor(acc, today) }))
+    .filter((c): c is { acc: Account; due: string } => !!c.due)
+    .sort((a, b) => b.due.localeCompare(a.due))
   return (
     <Page
       title="Hesaplar ve kartlar"
@@ -42,6 +50,7 @@ export function AccountsPage({ onBack }: { onBack: () => void }) {
                     {a.kind === 'credit' && a.cutoffDay ? ` · kesim ${a.cutoffDay}` : ''}
                     {a.kind === 'credit' && a.dueDay ? ` · son ödeme ${a.dueDay}` : ''}
                     {a.kind === 'credit' && a.limit ? ` · limit ${formatTL(a.limit)}` : ''}
+                    {a.owner ? ` · ${names[a.owner]}` : ''}
                   </span>
                 </span>
                 {!(a.kind === 'credit' && a.cutoffDay) && <ChevronRight size={18} className="text-muted" />}
@@ -55,6 +64,25 @@ export function AccountsPage({ onBack }: { onBack: () => void }) {
           )
         })}
       </div>
+      {payCards.length > 1 && (
+        <section className="mt-4 rounded-2xl border border-line/60 bg-surface p-4">
+          <h2 className="font-semibold">Bugün hangi kartla?</h2>
+          <p className="text-xs text-muted">Bugünkü alışverişin hangi gün ödeneceği. En geç ödenen kart nakdi en uzun cebinde tutar.</p>
+          <ul className="mt-2 space-y-1.5">
+            {payCards.map((c, i) => (
+              <li key={c.acc.id} className="flex items-baseline justify-between gap-3 text-sm">
+                <span className={cx('min-w-0 truncate', i === 0 && 'font-semibold')}>
+                  {c.acc.name}
+                  {i === 0 && c.due !== payCards.at(-1)!.due && <span className="ml-1.5 rounded-md bg-income/10 px-1.5 py-px text-xs font-semibold text-income">en geç</span>}
+                </span>
+                <span className="shrink-0 text-xs text-muted tabular-nums">
+                  {shortDate(c.due, true)} · {daysBetween(today, c.due)} gün sonra
+                </span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {edit && <AccountSheet acc={edit === 'new' ? undefined : edit} onClose={() => setEdit(null)} />}
     </Page>
   )
@@ -74,7 +102,7 @@ function DaySelect({ value, onChange }: { value?: number; onChange: (v?: number)
 }
 
 function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) {
-  const { accounts } = useData()
+  const { accounts, names } = useData()
   const { toast } = useActions()
   const [name, setName] = useState(acc?.name ?? '')
   const [kind, setKind] = useState<AccountKind>(acc?.kind ?? 'credit')
@@ -82,6 +110,7 @@ function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) 
   const [dueDay, setDueDay] = useState(acc?.dueDay)
   const [limit, setLimit] = useState(acc?.limit ? kurusToRaw(acc.limit) : '')
   const [hidden, setHidden] = useState(!!acc?.hidden)
+  const [owner, setOwner] = useState<'' | 'me' | 'spouse'>(acc?.owner ?? '')
   const [error, setError] = useState('')
   const visibleCount = accounts.filter((a) => !a.hidden).length
 
@@ -98,6 +127,7 @@ function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) 
       cutoffDay: kind === 'credit' ? cutoffDay : undefined,
       dueDay: kind === 'credit' ? dueDay : undefined,
       limit: lim || undefined,
+      owner: owner || undefined,
       hidden: hidden || undefined,
     })
     toast('Kaydedildi')
@@ -139,6 +169,17 @@ function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) 
             <input value={limit} onChange={(e) => setLimit(e.target.value)} inputMode="decimal" placeholder="ör. 50.000" className={cx(inputClass, 'tabular-nums')} />
           </Field>
         )}
+        <Field label="Kimin?" hint="Hesaplaşmada ortak giderin kimin cebinden çıktığı buna göre bulunur.">
+          <Segmented
+            value={owner}
+            onChange={setOwner}
+            options={[
+              { value: '', label: 'Ortak' },
+              { value: 'me', label: names.me },
+              { value: 'spouse', label: names.spouse },
+            ]}
+          />
+        </Field>
         {acc && (
           <div className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2.5">
             <span className="text-sm">

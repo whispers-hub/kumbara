@@ -1,10 +1,13 @@
 import { useState } from 'react'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { BarChart3, ChevronDown, Table2 } from 'lucide-react'
+import { db } from '../db'
+import { billGroups, change, isBillCategory } from '../lib/bills'
 import { useData } from '../data'
 import { PERSON_COLORS } from '../defaults'
 import type { Person } from '../types'
 import { useRangeEntries } from '../lib/hooks'
-import { MONTHS_SHORT, currentMonth, monthLabel } from '../lib/dates'
+import { MONTHS_SHORT, addMonths, currentMonth, monthLabel } from '../lib/dates'
 import { formatTL } from '../lib/money'
 import { axisLabel, categoryTotals, monthlyTotals, niceTicks, periodMonths, periodStats, type MonthTotals, type Period } from '../lib/report'
 import { cx, sum } from '../lib/util'
@@ -89,6 +92,8 @@ export function ReportsPage({ onBack }: { onBack: () => void }) {
             </div>
           </Card>
         )}
+
+        <BillsCard />
       </div>
     )
   }
@@ -224,6 +229,60 @@ function MonthlyChart({ totals }: { totals: MonthTotals[] }) {
           </svg>
         </>
       )}
+    </Card>
+  )
+}
+
+/** Faturalar: son tutar, bir önceki ay ve geçen yılın aynı ayıyla karşılaştırma. Dönem seçiminden bağımsız son 13 ay. */
+function BillsCard() {
+  const { categories } = useData()
+  const cur = currentMonth()
+  const months = Array.from({ length: 13 }, (_, i) => addMonths(cur, i - 12))
+  const entries = useRangeEntries(`${months[0]}-01`, `${cur}-31`)
+  const recurring = useLiveQuery(() => db.recurring.toArray(), [])
+  const [open, setOpen] = useState<string | null>(null)
+  if (!entries || !recurring) return null
+  const billCats = categories.filter(isBillCategory)
+  const bills = billGroups(
+    entries,
+    months,
+    new Set(billCats.map((c) => c.id)),
+    new Map(recurring.map((r) => [r.id, r.title])),
+    new Map(categories.map((c) => [c.id, c.name])),
+  )
+  if (!bills.length) return null
+  const color = billCats[0]?.color ?? '#f59e0b'
+
+  return (
+    <Card title="Faturalar" padded={false}>
+      <ul className="divide-y divide-line/70">
+        {bills.map((b) => {
+          const now = b.byMonth[b.last]
+          const prev = b.last > 0 ? b.byMonth[b.last - 1] : 0
+          const year = b.last === 12 ? b.byMonth[0] : 0
+          const isOpen = open === b.name
+          const cmp = (label: string, before: number) => {
+            const c = change(now, before)
+            return before > 0 ? `${label} ${formatTL(before)}${c !== undefined && c !== 0 ? ` (${c > 0 ? '+' : '−'}%${Math.abs(c)})` : ''}` : ''
+          }
+          return (
+            <li key={b.name}>
+              <button type="button" onClick={() => setOpen(isOpen ? null : b.name)} aria-expanded={isOpen} className="w-full px-4 py-2.5 text-left active:bg-surface-2">
+                <div className="flex items-baseline gap-2">
+                  <span className="min-w-0 flex-1 truncate text-sm font-medium">{b.name}</span>
+                  <span className="text-xs text-muted">{shortMonth(months[b.last])}</span>
+                  <span className="text-sm font-semibold tabular-nums">{formatTL(now)}</span>
+                  <ChevronDown size={16} className={cx('shrink-0 self-center text-muted transition', isOpen && 'rotate-180')} />
+                </div>
+                <div className="mt-0.5 truncate text-xs text-muted tabular-nums">
+                  {[cmp('önceki ay', prev), cmp('geçen yıl', year)].filter(Boolean).join(' · ') || 'Karşılaştıracak önceki tutar yok'}
+                </div>
+              </button>
+              {isOpen && <CategoryMonths months={months} values={b.byMonth} color={color} active={b.byMonth.filter((v) => v > 0).length} />}
+            </li>
+          )
+        })}
+      </ul>
     </Card>
   )
 }

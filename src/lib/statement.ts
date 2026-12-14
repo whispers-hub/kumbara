@@ -38,3 +38,10 @@ export function statementTotal(entries: Entry[]): number {
 export function paidKey(a: Pick<Account, 'id'>, s: Statement): string {
   return `stmt:${a.id}:${s.cutoff}`
 }
+
+/** `date` günü bu kartla yapılan alışverişin son ödeme günü; kesim ya da son ödeme günü girilmemişse yok. */
+export function payDateFor(a: Account, date: string): string | undefined {
+  if (!hasStatement(a) || !a.dueDay) return undefined
+  const m = date.slice(0, 7)
+  return statementOf(a, date <= dateInMonth(m, a.cutoffDay!) ? m : addMonths(m, 1)).due
+}

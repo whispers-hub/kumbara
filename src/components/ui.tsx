@@ -11,17 +11,30 @@ export const inputClass =
   'w-full rounded-xl border border-line bg-surface-2 px-3 py-2.5 text-base text-fg outline-none transition placeholder:text-muted focus:border-primary'
 
 let locks = 0
+let lockedY = 0
+// iOS Safari overflow:hidden'ı yok sayıp arkadaki sayfayı kaydırır; sayfa olduğu yerde sabitlenir, kapanınca geri bırakılır.
 function useScrollLock() {
   useEffect(() => {
-    if (locks++ === 0) document.documentElement.style.overflow = 'hidden'
+    if (locks++ === 0) {
+      lockedY = window.scrollY
+      document.documentElement.style.overflow = 'hidden'
+      Object.assign(document.body.style, { position: 'fixed', top: `-${lockedY}px`, left: '0', right: '0' })
+    }
     return () => {
-      if (--locks === 0) document.documentElement.style.overflow = ''
+      if (--locks === 0) {
+        document.documentElement.style.overflow = ''
+        Object.assign(document.body.style, { position: '', top: '', left: '', right: '' })
+        window.scrollTo(0, lockedY)
+      }
     }
   }, [])
 }
 
-/** Alttan açılan pencere. Geri tuşu, Esc ve dışarı dokunma kapatır. */
-export function Sheet({ title, onClose, right, children }: { title?: ReactNode; onClose: () => void; right?: ReactNode; children: ReactNode }) {
+/**
+ * Alttan açılan pencere. Geri tuşu, Esc ve dışarı dokunma kapatır.
+ * `fit`: içerik sütun olarak dizilir; ekran kısaysa (iPhone 7 gibi) önce kaydırılabilir bölümler küçülür, düğmeler görünür kalır.
+ */
+export function Sheet({ title, onClose, right, fit, children }: { title?: ReactNode; onClose: () => void; right?: ReactNode; fit?: boolean; children: ReactNode }) {
   useBackClose(onClose)
   useScrollLock()
   return createPortal(
@@ -36,7 +49,7 @@ export function Sheet({ title, onClose, right, children }: { title?: ReactNode; 
             <X size={18} />
           </button>
         </div>
-        <div className="overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))]">{children}</div>
+        <div className={cx('overflow-y-auto overscroll-contain px-4 pb-[max(1rem,env(safe-area-inset-bottom))]', fit && 'flex min-h-0 flex-1 flex-col')}>{children}</div>
       </div>
     </div>,
     document.body,

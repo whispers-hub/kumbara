@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Account, Category, Debt, Goal, Installment, Recurring, Setting, Template, Transaction } from './types'
+import type { Account, Category, Debt, Goal, Installment, Recurring, Setting, Template, Transaction, Warranty } from './types'
 import { DEFAULT_ACCOUNTS, DEFAULT_CATEGORIES } from './defaults'
 import { todayStr } from './lib/dates'
 
@@ -36,6 +36,7 @@ class KumbaraDB extends Dexie {
   syncq!: EntityTable<SyncQueueItem, 'k'>
   goals!: EntityTable<Goal, 'id'>
   photos!: EntityTable<PhotoRecord, 'id'>
+  warranties!: EntityTable<Warranty, 'id'>
 
   constructor() {
     super('kumbara')
@@ -70,6 +71,10 @@ class KumbaraDB extends Dexie {
     this.version(5).stores({
       goals: 'id',
       photos: 'id, up, createdAt',
+    })
+    // 0.6: garanti takibi
+    this.version(6).stores({
+      warranties: 'id',
     })
     this.on('populate', (tx) => {
       tx.table('categories').bulkAdd(DEFAULT_CATEGORIES)

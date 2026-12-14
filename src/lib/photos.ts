@@ -25,25 +25,27 @@ export function fitSize(w: number, h: number, max: number): { w: number; h: numb
   return { w: Math.max(1, Math.round(w * k)), h: Math.max(1, Math.round(h * k)) }
 }
 
+// <img> önce: iPhone'un eski Safari'si (iOS 15) createImageBitmap'te fotoğrafın yönünü (EXIF) uygulamayabiliyor,
+// <img> ise her güncel tarayıcıda fotoğrafı doğru yönde çizer.
 async function loadImage(file: Blob): Promise<{ src: CanvasImageSource; w: number; h: number; done: () => void }> {
-  if (typeof createImageBitmap === 'function') {
-    try {
-      const b = await createImageBitmap(file, { imageOrientation: 'from-image' })
-      return { src: b, w: b.width, h: b.height, done: () => b.close() }
-    } catch {
-      /* eski tarayıcı: <img> ile dene */
-    }
-  }
   const url = URL.createObjectURL(file)
   const img = new Image()
   img.src = url
   try {
     await img.decode()
+    return { src: img, w: img.naturalWidth, h: img.naturalHeight, done: () => URL.revokeObjectURL(url) }
   } catch {
     URL.revokeObjectURL(url)
-    throw new Error('Fotoğraf açılamadı')
   }
-  return { src: img, w: img.naturalWidth, h: img.naturalHeight, done: () => URL.revokeObjectURL(url) }
+  if (typeof createImageBitmap === 'function') {
+    try {
+      const b = await createImageBitmap(file, { imageOrientation: 'from-image' })
+      return { src: b, w: b.width, h: b.height, done: () => b.close() }
+    } catch {
+      /* aşağıda hata verilir */
+    }
+  }
+  throw new Error('Fotoğraf açılamadı')
 }
 
 /** Kameradan/galeriden gelen fotoğrafı küçültüp JPEG yapar (genelde 150–500 KB). */
@@ -91,7 +93,8 @@ export function orphanPhotoIds(photoIds: string[], usedIds: (string | undefined)
 export async function prunePhotos(): Promise<void> {
   const ids = (await db.photos.where('createdAt').below(Date.now() - 3_600_000).primaryKeys()).map(String)
   if (!ids.length) return
-  const orphans = orphanPhotoIds(ids, (await db.transactions.toArray()).map((t) => t.photo))
+  const used = [...(await db.transactions.toArray()).map((t) => t.photo), ...(await db.warranties.toArray()).map((w) => w.photo)]
+  const orphans = orphanPhotoIds(ids, used)
   if (orphans.length) await db.photos.bulkDelete(orphans)
 }
 

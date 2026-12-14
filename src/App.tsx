@@ -13,6 +13,7 @@ import { More } from './screens/More'
 import { AddSheet } from './components/AddSheet'
 import { InstallmentSheet } from './components/InstallmentSheet'
 import { StatementSheet } from './components/StatementSheet'
+import { LockScreen } from './components/Lock'
 
 const NAV: ({ id: Tab; label: string; icon: LucideIcon } | null)[] = [
   { id: 'summary', label: 'Özet', icon: House },
@@ -40,7 +41,8 @@ export default function App() {
       goTab: (t, view) => {
         setTab(t)
         setMoreView(view ?? null)
-        window.scrollTo(0, 0)
+        // Açık bir alt sayfa kapanırken eski kaydırma yerini geri koyar; başa dönüş ondan sonra yapılır.
+        requestAnimationFrame(() => window.scrollTo(0, 0))
       },
     }),
     [],
@@ -125,6 +127,7 @@ export default function App() {
       {stmtId && <StatementSheet accountId={stmtId} onClose={() => setStmtId(null)} />}
       {add && <AddSheet key={add.key} init={add.init} onClose={() => setAdd(null)} />}
       {instId && <InstallmentSheet id={instId} onClose={() => setInstId(null)} />}
+      <LockScreen />
       {toast && (
         <div
           key={toast.key}

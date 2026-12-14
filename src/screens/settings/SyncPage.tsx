@@ -411,6 +411,10 @@ function TelegramSection() {
             Her gün o günün, yarının ve 3 gün sonrasının ödemeleri ile gecikenler <b className="text-fg">@{st.bot}</b> üzerinden gelir. İkiniz de kendi telefonunuzda dokunun, Telegram açılınca
             “Başlat”a basın.
           </p>
+          <p className="mt-2 rounded-xl bg-surface-2 px-3 py-2 text-sm text-muted">
+            Bota <b className="text-fg">market 250</b> ya da <b className="text-fg">dün benzin 1500 kredi</b> yazınca kayıt girilir; fiş fotoğrafı gönderirsen son kayda eklenir. Ayın 1'inde geçen
+            ayın özeti, garantisi bitecek ürünler de gelir.
+          </p>
           <a href={st.link} target="_blank" rel="noopener noreferrer" className="btn btn-primary mt-3 w-full">
             <Send size={18} />
             Telegram'a katıl

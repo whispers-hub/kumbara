@@ -1,14 +1,31 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
 import react from '@vitejs/plugin-react'
 import tailwindcss from '@tailwindcss/vite'
 import { VitePWA } from 'vite-plugin-pwa'
+import { legacyCss } from './src/lib/legacyCss'
+
+/** iPhone 7 (iOS 15 Safari) saydam renkleri doğru göstersin: bkz. src/lib/legacyCss.ts */
+function legacyColors(): Plugin {
+  return {
+    name: 'kumbara-legacy-colors',
+    apply: 'build',
+    generateBundle(_, bundle) {
+      for (const f of Object.values(bundle)) {
+        if (f.type === 'asset' && f.fileName.endsWith('.css')) f.source = legacyCss(String(f.source))
+      }
+    },
+  }
+}
 
 export default defineConfig({
   // GitHub Pages adresi: https://whispers-hub.github.io/kumbara/
   base: '/kumbara/',
+  // iPhone 7'nin son sürümü iOS 15: kod Safari 15'in anlayacağı biçimde derlenir.
+  build: { target: ['es2021', 'safari15', 'chrome100', 'firefox100'] },
   plugins: [
     react(),
     tailwindcss(),
+    legacyColors(),
     VitePWA({
       registerType: 'autoUpdate',
       includeManifestIcons: false,

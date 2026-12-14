@@ -12,6 +12,9 @@ import { findTemplate, noteSuggestions, quickPicks, type QuickPick } from '../li
 import { cx, requestPersist, uid } from '../lib/util'
 import { compressImage, dropPhoto, savePhoto, usePhoto, type Compressed } from '../lib/photos'
 import { getConfig } from '../lib/sync'
+import { payDateFor } from '../lib/statement'
+import { recentTags } from '../lib/tags'
+import { tagsOf } from '../lib/text'
 import { CatBadge, ConfirmButton, Segmented, Sheet } from './ui'
 import { PhotoViewer } from './PhotoViewer'
 
@@ -109,6 +112,12 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
       ? quickPicks(quick.templates, quick.recent, addDays(todayStr(), -90)).filter((p) => p.type === type && catMap.has(p.categoryId))
       : []
   const suggestions = !isInstallment && quick ? noteSuggestions(quick.recent, type, categoryId, note) : []
+  const noteTags = tagsOf(note)
+  const tagChips = quick ? recentTags(quick.recent).filter((t) => !noteTags.includes(t)) : []
+  // Kredi kartlarında bu tarihteki alışverişin ne zaman ödeneceği; en geç ödenen kart öne çıkar.
+  const payDates = new Map(visibleAccounts.map((a) => [a.id, type === 'expense' ? payDateFor(a, date) : undefined]))
+  const dues = [...payDates.values()].filter((d): d is string => !!d).sort()
+  const latestPay = dues.length > 1 && dues[0] !== dues.at(-1) ? dues.at(-1) : undefined
 
   function applyPick(p: QuickPick) {
     setError('')
@@ -233,6 +242,7 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
 
   return (
     <Sheet
+      fit
       title={title}
       onClose={onClose}
       right={
@@ -272,8 +282,8 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
         />
       )}
 
-      <div className="py-3 text-center">
-        <div className={cx('text-[2.6rem] font-bold leading-none tracking-tight tabular-nums', type === 'income' ? 'text-income' : 'text-fg', !raw && 'text-muted/60')}>
+      <div className="py-3 text-center short:py-1">
+        <div className={cx('text-[2.6rem] font-bold short:text-[2.2rem] leading-none tracking-tight tabular-nums', type === 'income' ? 'text-income' : 'text-fg', !raw && 'text-muted/60')}>
           {formatRaw(raw)}
           <span className="ml-1 text-2xl font-semibold text-muted">₺</span>
         </div>
@@ -294,7 +304,7 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
         />
       )}
 
-      <div className="no-scrollbar -mx-4 flex gap-2 overflow-x-auto px-4 pb-3">
+      <div className="no-scrollbar -mx-4 flex shrink-0 gap-2 overflow-x-auto px-4 pb-3 short:pb-2">
         <label className="relative flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-sm font-medium">
           <Calendar size={15} />
           {relativeDay(date)}
@@ -351,7 +361,7 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
         />
       </div>
 
-      <div className={cx('overflow-y-auto overscroll-contain', isInstallment ? 'h-[clamp(120px,20dvh,180px)]' : 'h-[clamp(150px,27dvh,224px)]')}>
+      <div className={cx('min-h-[84px] overflow-y-auto overscroll-contain', isInstallment ? 'h-[clamp(120px,20dvh,180px)]' : 'h-[clamp(150px,27dvh,224px)]')}>
         {panel === 'cat' && picks.length > 0 && (
           <div className="no-scrollbar -mx-4 mb-1 flex gap-1.5 overflow-x-auto px-4 pb-1">
             {picks.map((p) => {
@@ -410,7 +420,13 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
                   }}
                 >
                   <Icon size={18} className="text-muted" />
-                  {a.name}
+                  <span className="min-w-0 flex-1 truncate">{a.name}</span>
+                  {payDates.get(a.id) && (
+                    <span className={cx('shrink-0 text-xs', payDates.get(a.id) === latestPay ? 'font-semibold text-income' : 'font-normal text-muted')}>
+                      {payDates.get(a.id) === latestPay && 'En geç · '}
+                      ödeme {relativeDay(payDates.get(a.id)!)}
+                    </span>
+                  )}
                 </Option>
               )
             })}
@@ -456,6 +472,20 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
                 <Check size={20} />
               </button>
             </form>
+            {tagChips.length > 0 && (
+              <div className="flex flex-wrap gap-1.5">
+                {tagChips.map((t) => (
+                  <button
+                    key={t}
+                    type="button"
+                    onClick={() => setNote((n) => `${n.trim()} #${t}`.trim())}
+                    className="rounded-full border border-primary/30 bg-primary/10 px-3 py-1.5 text-sm font-medium text-primary active:scale-95"
+                  >
+                    #{t}
+                  </button>
+                ))}
+              </div>
+            )}
             {suggestions.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
                 {suggestions.map((sg) => (
@@ -474,6 +504,7 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
                 ))}
               </div>
             )}
+            <p className="text-xs text-muted">Etiket için # yaz: “Otel #balayı”. Toplamı Diğer › Etiketler’de görünür.</p>
           </PanelList>
         )}
 
@@ -555,7 +586,7 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
       <Keypad onPress={press} />
       {viewing && photoUrl && <PhotoViewer url={photoUrl} onClose={() => setViewing(false)} />}
 
-      <button type="button" onClick={() => void save()} className={cx('btn mt-3 w-full text-base', type === 'income' ? 'bg-income text-white' : 'btn-primary')}>
+      <button type="button" onClick={() => void save()} className={cx('btn mt-3 w-full shrink-0 text-base short:mt-2 short:py-2.5', type === 'income' ? 'bg-income text-white' : 'btn-primary')}>
         <Check size={20} />
         {tx || inst ? 'Güncelle' : 'Kaydet'}
       </button>
@@ -629,7 +660,7 @@ function Keypad({ onPress }: { onPress: (k: string) => void }) {
             onClick={() => {
               if (!hold.current.fired) onPress('back')
             }}
-            className="grid h-12 select-none place-items-center rounded-xl bg-surface-2 text-muted transition active:scale-95 active:bg-line"
+            className="grid h-12 select-none place-items-center rounded-xl bg-surface-2 text-muted transition active:scale-95 active:bg-line short:h-11"
           >
             <Delete size={22} />
           </button>
@@ -638,7 +669,7 @@ function Keypad({ onPress }: { onPress: (k: string) => void }) {
             key={k}
             type="button"
             onClick={() => onPress(k)}
-            className="h-12 select-none rounded-xl bg-surface-2 text-xl font-medium tabular-nums transition active:scale-95 active:bg-line"
+            className="h-12 select-none rounded-xl bg-surface-2 text-xl font-medium tabular-nums transition active:scale-95 active:bg-line short:h-11"
           >
             {k}
           </button>

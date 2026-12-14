@@ -15,6 +15,18 @@
   /* Grafiklerde gelir/gider: renk körlüğünde de ayrışan mavi-turuncu (yeşil-kırmızı ayrışmıyor). */
   --chart-in: #2370cd;
   --chart-out: #e76624;
+  /* Aynı renkler "r g b" olarak: iOS 15 için saydam renkler bunlardan yazılır (src/lib/legacyCss.ts). */
+  --bg-rgb: 244 245 247;
+  --surface-rgb: 255 255 255;
+  --surface-2-rgb: 240 241 244;
+  --fg-rgb: 17 24 39;
+  --muted-rgb: 107 114 128;
+  --line-rgb: 229 231 235;
+  --primary-rgb: 15 118 110;
+  --primary-fg-rgb: 255 255 255;
+  --income-rgb: 5 150 105;
+  --expense-rgb: 225 29 72;
+  --warn-rgb: 217 119 6;
   color-scheme: light;
 }
 
@@ -33,9 +45,23 @@
     --warn: #fbbf24;
     --chart-in: #338ced;
     --chart-out: #e76624;
+    --bg-rgb: 11 13 16;
+    --surface-rgb: 21 24 29;
+    --surface-2-rgb: 31 35 42;
+    --fg-rgb: 243 244 246;
+    --muted-rgb: 156 163 175;
+    --line-rgb: 42 47 56;
+    --primary-rgb: 45 212 191;
+    --primary-fg-rgb: 4 47 43;
+    --income-rgb: 52 211 153;
+    --expense-rgb: 251 113 133;
+    --warn-rgb: 251 191 36;
     color-scheme: dark;
   }
 }
+
+/* Kısa ekranlar (iPhone 7/8/SE: 667 piksel ve altı): kayıt penceresi gibi yerlerde daha sıkı yerleşim. */
+@custom-variant short (@media (max-height: 700px));
 
 @theme inline {
   --color-bg: var(--bg);
@@ -67,6 +93,19 @@
   }
   input[type='search']::-webkit-search-cancel-button {
     -webkit-appearance: none;
+  }
+  ::placeholder {
+    color: var(--muted);
+    opacity: 1;
+  }
+}
+
+/* iPhone'da 16 pikselden küçük yazılı kutuya dokununca sayfa kendiliğinden yakınlaşmasın. */
+@layer utilities {
+  @media (pointer: coarse) {
+    :is(input, select, textarea):is(.text-xs, .text-sm) {
+      font-size: 16px;
+    }
   }
 }
 
@@ -140,4 +179,13 @@
 }
 .no-scrollbar::-webkit-scrollbar {
   display: none;
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-8px); }
+  75% { transform: translateX(8px); }
+}
+.animate-shake {
+  animation: shake 0.25s ease-in-out 2;
 }

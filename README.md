@@ -41,6 +41,37 @@ aynı verileri görmek için kendi sunucunda (VDS) çalışan küçük bir eşit
 - **Telegram hatırlatmaları:** eşitleme sunucusu her gün seçilen saatte (varsayılan 09:00) o günün,
   yarının ve 3 gün sonrasının ödemelerini (düzenli ödemeler, kredi kartı dışındaki taksitler, kart
   ekstresi, söz verilen borç/alacak) ve 1/3/7 gün gecikenleri Telegram'dan yazar. Ödendi denenler yazılmaz.
+  Garantisi bitecek ürünler 30 ve 7 gün kala ve bittiği gün yazılır; ayın 1'inde geçen ayın özeti
+  (gelir, gider, önceki aya göre değişim, en çok harcanan 5 kategori) gelir.
+- **Telegram'dan kayıt:** bota `market 250`, `dün benzin 1.250,50 kredi`, `+50000 maaş` yazınca kayıt
+  girilir. Tarih için "dün", "evvelsi gün" ya da "12.12"; hesap için adı ("nakit", "kredi", "kk", kart adı);
+  ortak gider için "ortak"; "15 bin" gibi yazımlar anlaşılır. Kategori uygulamadaki gibi önerilir (aynı
+  açıklamayla girilen son kayıt, bilinen mağaza/kurum adları, kategori adı). İlk kayıtta "kimin harcaması"
+  bir kez sorulur; her yanıtta "Geri al" düğmesi var (2 gün içinde). Fiş fotoğrafı gönderilirse son
+  15 dakikada girilen kayda eklenir; fotoğrafın açıklamasına "a101 120" yazılırsa fotoğraflı yeni kayıt olur.
+  `/ozet` bu ayın, `/gecenay` geçen ayın özetini yazar.
+- **Ay sonu tahmini ve gelecek aylar:** son 3 ayın düzensiz harcamalarından günlük ortalama çıkarılır;
+  özette "ay sonunda tahminen kalan", Diğer › Gelecek aylar'da önümüzdeki 6 ayın gelir, sabit gider,
+  taksit yükü ve biten taksitleri.
+- **Ekstre içe aktarma:** bankanın verdiği Excel (xlsx), CSV ya da "xls" adlı tablo dosyası okunur;
+  tarih/açıklama/tutar sütunları kendiliğinden bulunur (elle de seçilir), tek tutar ya da borç/alacak
+  sütunu, eksi ya da artı harcama. Kategori önerilir; zaten girilmiş kayıtlar (±2 gün, aynı tutar) ve
+  kart borcu ödemesi/virman satırları seçilmeden gelir. PDF ve eski ikili .xls okunmaz.
+- **Garanti takibi:** ürün, alış tarihi, 1/2/3/5 yıl ya da tarih, belge fotoğrafı. Bitmesine 30 gün
+  kalanlar özette görünür.
+- **Etiketler:** açıklamaya `#balayı` gibi etiket yazılır; Diğer › Etiketler farklı kategorilerdeki
+  harcamaları tek toplamda gösterir (taksitli alışveriş toplam tutarıyla). Kayıt ekranında son etiketler önerilir.
+- **Hesaplaşma:** hesaplara "kimin" bilgisi girilir; ortak giderler yarı yarıya ya da gelire göre
+  bölüşülür, kimin kime ne kadar borçlu olduğu ve "Hesaplaştık" işareti.
+- **Fatura karşılaştırma:** Raporlar'da her fatura bu ay, önceki ay ve geçen yılın aynı ayıyla.
+- **Hangi kartla alayım:** kayıt ekranında her kredi kartının bugünkü alışverişi hangi gün ödeyeceği,
+  en geç ödenen öne çıkar; Hesaplar sayfasında da liste.
+- **Uygulama kilidi:** 4–6 haneli PIN, istenirse parmak izi/yüz tanıma, arka planda kalınca kilitlenme
+  süresi. PIN yalnızca o telefonda (PBKDF2 özeti) saklanır; veriyi şifrelemez. PIN unutulursa o telefondaki
+  veri silinip kilit kalkar (eşitleme açıksa kayıtlar sunucudan yeniden iner).
+- **Eski iPhone:** iPhone 7 gibi iOS 15 Safari'de de çalışır: derlemede saydam renkler eski Safari'nin
+  anladığı biçime çevrilir, Excel dosyası tarayıcının çözücüsü olmadan açılır, kısa ekranda kayıt
+  penceresi tuş takımı ve Kaydet görünecek şekilde sıkışır. iOS 15.4 ve üstü gerekir.
 - **Özet:** ay bakiyesi, kategori dağılımı, kategori bütçeleri (%80 sarı, aşınca kırmızı),
   kim ne harcadı, kredi kartı ekstresi ve son ödeme hatırlatması.
 - **Takvim hatırlatmaları:** düzenli ödemeler ve kart son ödeme günleri telefon takvimine
@@ -100,7 +131,8 @@ dosyasında, erişim kodu `server\data\erisim_kodu.txt` dosyasında durur. Sunuc
 9. İki telefonda da Kumbara > Diğer > Ortak kullanım > Telegram hatırlatmaları > **Telegram'a katıl**;
    Telegram açılınca **Başlat**. Bağlantıdaki eşleşme kodu erişim kodundan türetilir; kodu bilmeyen bota katılamaz.
    Aynı yerden mesaj saati seçilir, "Deneme mesajı gönder" ile denenir. Botta `/bugun` önümüzdeki 7 günü,
-   `/durdur` hatırlatmaları kapatır. Tümüyle kapatmak için `telegram_kapat.bat`.
+   `/ozet` bu ayı, `/gecenay` geçen ayı yazar, `/durdur` hatırlatmaları kapatır. Bota harcama yazmak ve fiş
+   fotoğrafı göndermek için yukarıdaki "Telegram'dan kayıt"a bak. Tümüyle kapatmak için `telegram_kapat.bat`.
 
 Diğer dosyalar: `durdur.bat` sunucuyu kapatır, `kod_yenile.bat` erişim kodunu değiştirir
 (iki telefona yeniden girilir), `otomatik_baslat.bat kaldir` başlangıç görevini siler.

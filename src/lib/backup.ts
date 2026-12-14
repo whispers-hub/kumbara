@@ -1,5 +1,5 @@
 import { db } from '../db'
-import type { Account, Category, Debt, Goal, Installment, Recurring, Setting, Template, Transaction } from '../types'
+import type { Account, Category, Debt, Goal, Installment, Recurring, Setting, Template, Transaction, Warranty } from '../types'
 import { currentMonth, dateInMonth } from './dates'
 import { instDay, occurrences } from './installments'
 
@@ -20,6 +20,8 @@ export interface BackupFile {
     debts?: Debt[]
     /** 0.5 ile geldi; eski yedeklerde yok. Fiş fotoğrafları yedeğe girmez. */
     goals?: Goal[]
+    /** 0.6 ile geldi; eski yedeklerde yok. */
+    warranties?: Warranty[]
   }
 }
 
@@ -38,6 +40,7 @@ export async function makeBackup(): Promise<BackupFile> {
       templates: await db.templates.toArray(),
       debts: await db.debts.toArray(),
       goals: await db.goals.toArray(),
+      warranties: await db.warranties.toArray(),
     },
   }
 }
@@ -74,6 +77,7 @@ export async function restoreBackup(b: BackupFile): Promise<void> {
     await db.templates.bulkAdd(Array.isArray(b.data.templates) ? b.data.templates : [])
     await db.debts.bulkAdd(Array.isArray(b.data.debts) ? b.data.debts : [])
     await db.goals.bulkAdd(Array.isArray(b.data.goals) ? b.data.goals : [])
+    await db.warranties.bulkAdd(Array.isArray(b.data.warranties) ? b.data.warranties : [])
   })
 }
 

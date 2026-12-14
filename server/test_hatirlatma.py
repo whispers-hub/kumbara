@@ -5,6 +5,8 @@ import unittest
 from datetime import date, datetime
 
 import hatirlatma as h
+import kayit
+from kumbara_sync import Store
 
 TODAY = date(2026, 12, 14)  # Pazartesi
 CREATED = int(datetime(2026, 1, 1, tzinfo=h.TR).timestamp() * 1000)
@@ -81,17 +83,64 @@ class RemindersTest(unittest.TestCase):
         d['settings']['stmt:k:2026-11-25'] = 1765000000000
         self.assertEqual([p['title'] for p in h.pick(h.collect(d, TODAY), TODAY)], ['Borç ödemesi · Ali'])
 
+    def test_warranty_end_is_reminded_30_and_7_days_before_and_on_the_day(self):
+        d = data(warranties=[{'id': 'w1', 'title': 'Buzdolabı', 'date': '2024-01-13', 'until': '2027-01-13'},
+                             {'id': 'w2', 'title': 'Telefon', 'date': '2025-12-21', 'until': '2026-12-21'},
+                             {'id': 'w3', 'title': 'Ütü', 'date': '2024-12-15', 'until': '2026-12-15'}])
+        picked = h.pick(h.collect(d, TODAY), TODAY)
+        self.assertEqual([(p['title'], p['days']) for p in picked], [('Telefon garantisi', 7), ('Buzdolabı garantisi', 30)])
+        self.assertNotIn('Ödediysen', h.format_message(picked, TODAY))
+
+    def test_month_summary_counts_installments_and_compares_with_previous_month(self):
+        d = data(
+            transactions=[{'id': 'a', 'type': 'income', 'amount': 5_000_000, 'date': '2026-11-01', 'categoryId': 'i-maas'},
+                          {'id': 'b', 'type': 'expense', 'amount': 1_500_000, 'date': '2026-11-03', 'categoryId': 'c-kira'},
+                          {'id': 'c', 'type': 'expense', 'amount': 400_000, 'date': '2026-11-20', 'categoryId': 'c-market'},
+                          {'id': 'd', 'type': 'expense', 'amount': 1_000_000, 'date': '2026-10-05', 'categoryId': 'c-kira'}],
+            installments=[{'id': 'i', 'title': 'TV', 'total': 1_200_000, 'count': 12, 'startMonth': '2026-06', 'date': '2026-06-10',
+                           'categoryId': 'c-ev', 'accountId': 'k'}],
+        )
+        text = h.month_message(d, '2026-11')
+        self.assertIn('Kasım 2026 özeti', text)
+        self.assertIn('Gelir: <b>50.000 ₺</b>', text)
+        self.assertIn('Gider: <b>20.000 ₺</b> (Ekim\'a göre %82 fazla)', text)
+        self.assertIn('Kalan: <b>30.000 ₺</b>', text)
+        self.assertIn('• Kira ve aidat — 15.000 ₺\n• Market — 4.000 ₺\n• Ev eşyası — 1.000 ₺', text)
+        self.assertIsNone(h.month_message(d, '2026-04'))
+
+
+class EntryTest(unittest.TestCase):
+    def test_messages_become_records(self):
+        d = data(transactions=[{'note': 'Kasap Ali', 'categoryId': 'c-market', 'date': '2026-12-01'}])
+        got = lambda t: {k: v for k, v in kayit.parse_entry(t, TODAY, d, 'me').items() if k != 'id'}
+        self.assertEqual(got('market 250'), {'type': 'expense', 'amount': 25_000, 'categoryId': 'c-market', 'accountId': 'a-nakit',
+                                             'person': 'me', 'date': '2026-12-14', 'note': 'Market'})
+        self.assertEqual(got('dün benzin 1.250,50 kredi'),
+                         {'type': 'expense', 'amount': 125_050, 'categoryId': 'c-ulasim', 'accountId': 'a-kredi', 'person': 'me',
+                          'date': '2026-12-13', 'note': 'Benzin'})
+        self.assertEqual(got('+50000 maaş')['type'], 'income')
+        self.assertEqual(got('+50000 maaş')['categoryId'], 'i-maas')
+        self.assertEqual(got('12.12 eczane 85,90 ortak')['date'], '2026-12-12')
+        self.assertEqual(got('12.12 eczane 85,90 ortak')['person'], 'shared')
+        self.assertEqual(got('kira 15 bin')['amount'], 1_500_000)
+        self.assertEqual(got('kasap ali 400')['categoryId'], 'c-market')
+        self.assertIsNone(kayit.parse_entry('merhaba', TODAY, d))
+
 
 class FakeApi:
     def __init__(self):
         self.sent = []
+        self.calls = []
 
     def __call__(self, token, method, payload, timeout=20):
+        self.calls.append((method, payload))
         if method == 'getMe':
             return {'id': 42, 'username': 'KumbaraEvBot'}
         if method == 'sendMessage':
             self.sent.append((payload['chat_id'], payload['text']))
             return {}
+        if method == 'getFile':
+            return {'file_path': 'photos/file_1.jpg'}
         return True
 
 
@@ -138,6 +187,76 @@ class BotTest(unittest.TestCase):
         self.assertEqual(self.tg.tick(datetime(2026, 12, 15, 19, 0, tzinfo=h.TR)), 0)
         with self.assertRaises(ValueError):
             self.tg.update({'hour': 3})
+
+    def test_last_months_summary_goes_once_at_the_start_of_the_month(self):
+        self.data['transactions'] = [{'id': 'm', 'type': 'expense', 'amount': 40_000, 'date': '2026-12-05', 'categoryId': 'c-market'}]
+        self.tg.handle(self.msg(1, f'/start {self.tg.pair_code()}'))
+        self.api.sent.clear()
+        self.tg.tick(datetime(2027, 1, 1, 9, 0, tzinfo=h.TR))
+        self.tg.tick(datetime(2027, 1, 2, 9, 0, tzinfo=h.TR))
+        summaries = [t for _, t in self.api.sent if 'Aralık 2026 özeti' in t]
+        self.assertEqual(len(summaries), 1)
+
+
+class RecordBotTest(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.api = FakeApi()
+        self.store = Store(os.path.join(self.dir, 'kumbara.db'))
+        self.photos = os.path.join(self.dir, 'photos')
+        self.tg = h.Telegram(self.dir, lambda: self.store.load_tables(h.TABLES), 'erisim-kodu-123456', log=lambda m: None,
+                             api=self.api, store=self.store, photos_dir=self.photos,
+                             download=lambda token, path: b'\xff\xd8\xff\xe0fis')
+        self.tg.clock = lambda: datetime(2026, 12, 14, 12, 0, tzinfo=h.TR)
+        self.tg.setup('123:abc')
+        self.tg.handle({'message': {'chat': {'id': 1, 'first_name': 'A'}, 'text': f'/start {self.tg.pair_code()}'}})
+
+    def tearDown(self):
+        self.store.db.close()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def records(self):
+        return self.store.load_tables(['transactions'])['transactions']
+
+    def button(self, data):
+        self.tg.handle({'callback_query': {'id': 'q', 'data': data, 'message': {'message_id': 9, 'chat': {'id': 1}}}})
+
+    def test_chat_message_is_saved_and_can_be_undone(self):
+        self.tg.handle({'message': {'chat': {'id': 2}, 'text': 'market 250'}})  # katılmamış sohbet yazamaz
+        self.assertEqual(self.records(), [])
+
+        self.tg.handle({'message': {'chat': {'id': 1}, 'text': 'migros 250'}})
+        [tx] = self.records()
+        self.assertEqual((tx['amount'], tx['categoryId'], tx['person'], tx['note']), (25_000, 'c-market', 'shared', 'Migros'))
+        self.assertIn('Gider kaydedildi', self.api.sent[-1][1])
+
+        self.button(f'kim:me:{tx["id"]}')
+        self.assertEqual(self.records()[0]['person'], 'me')
+        self.tg.handle({'message': {'chat': {'id': 1}, 'text': 'benzin 1500'}})
+        self.assertEqual(sorted(t['person'] for t in self.records()), ['me', 'me'])
+        self.assertNotIn('kimin harcaması', self.api.sent[-1][1])
+
+        self.button(f'geri:{tx["id"]}')
+        self.assertEqual([t['note'] for t in self.records()], ['Benzin'])
+
+        self.tg.handle({'message': {'chat': {'id': 1}, 'text': 'merhaba'}})
+        self.assertIn('Tutarı bulamadım', self.api.sent[-1][1])
+
+    def test_receipt_photo_goes_to_the_last_record_or_its_caption(self):
+        photo = [{'file_id': 'f', 'file_size': 90_000, 'width': 1280, 'height': 960}]
+        self.tg.handle({'message': {'chat': {'id': 1}, 'photo': photo}})
+        self.assertIn('hangi kayda', self.api.sent[-1][1])
+
+        self.tg.handle({'message': {'chat': {'id': 1}, 'text': 'eczane 85'}})
+        self.tg.handle({'message': {'chat': {'id': 1}, 'photo': photo}})
+        [tx] = self.records()
+        self.assertTrue(os.path.exists(os.path.join(self.photos, tx['photo'] + '.jpg')))
+        self.assertIn(tx['photo'], self.store.photo_refs())
+
+        self.tg.handle({'message': {'chat': {'id': 1}, 'photo': photo, 'caption': 'a101 120'}})
+        withcap = [t for t in self.records() if t['note'] == 'A101']
+        self.assertEqual(len(withcap), 1)
+        self.assertTrue(withcap[0].get('photo'))
 
 
 if __name__ == '__main__':

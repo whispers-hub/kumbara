@@ -86,3 +86,12 @@ describe('ekstre tutarı', () => {
     expect(e[0]).toMatchObject({ date: '2027-01-01', instIndex: 1, amount: 100000 })
   })
 })
+
+describe('kartla alışverişin ödeme günü', () => {
+  it('kesim günü dahil bu ayın ekstresine, sonrası bir sonrakine girer', async () => {
+    const { payDateFor } = await import('./statement')
+    expect(payDateFor(card(), '2026-12-25')).toBe('2027-01-05')
+    expect(payDateFor(card(), '2026-12-26')).toBe('2027-02-05')
+    expect(payDateFor(card({ dueDay: undefined }), '2026-12-26')).toBeUndefined()
+  })
+})

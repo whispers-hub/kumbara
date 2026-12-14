@@ -35,7 +35,7 @@ import hatirlatma
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = 1
 DEFAULT_PORT = 8795
-TABLES = {'transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'goals', 'settings'}
+TABLES = {'transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'goals', 'warranties', 'settings'}
 ORIGINS = {
     'https://whispers-hub.github.io',
     'http://localhost:5173',
@@ -101,9 +101,16 @@ class Store:
             out['settings'] = {s.get('key'): s.get('value') for s in out['settings'] if isinstance(s, dict)}
         return out
 
+    def get(self, tbl, rid):
+        """Tek kaydın son hâli; silinmişse ya da yoksa None."""
+        with self.lock:
+            row = self.db.execute('SELECT data FROM records WHERE tbl = ? AND id = ?', (tbl, rid)).fetchone()
+        return json.loads(row[0]) if row and row[0] is not None else None
+
     def photo_refs(self):
         refs = set()
-        for t in self.load_tables(['transactions'])['transactions']:
+        tables = self.load_tables(['transactions', 'warranties'])
+        for t in tables['transactions'] + tables['warranties']:
             if isinstance(t.get('photo'), str):
                 refs.add(t['photo'])
         return refs
@@ -458,7 +465,7 @@ def main(argv=None):
     token = read_or_create_token(a.data)
     store = Store(os.path.join(a.data, 'kumbara.db'))
     photos_dir = os.path.join(a.data, 'photos')
-    telegram = hatirlatma.Telegram(a.data, lambda: store.load_tables(hatirlatma.TABLES), token, log=log)
+    telegram = hatirlatma.Telegram(a.data, lambda: store.load_tables(hatirlatma.TABLES), token, log=log, store=store, photos_dir=photos_dir)
     stop_file = os.path.join(a.data, 'DURDUR')
     if os.path.exists(stop_file):
         os.remove(stop_file)

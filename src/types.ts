@@ -23,6 +23,8 @@ export interface Account {
   dueDay?: number
   /** Kredi kartı limiti (kuruş); kullanılabilir limit ve doluluk buna göre hesaplanır */
   limit?: number
+  /** Hesap kimin: hesaplaşmada ortak giderin kimden çıktığı buna göre bulunur. Yoksa ortak hesap. */
+  owner?: 'me' | 'spouse'
   hidden?: boolean
 }
 
@@ -126,6 +128,20 @@ export interface Goal {
   /** Hedef tarih, YYYY-MM-DD */
   due?: string
   moves: GoalMove[]
+  createdAt: number
+}
+
+/** Garanti takibi: ürün, alış tarihi, garantinin bittiği gün; isteğe bağlı belge fotoğrafı. */
+export interface Warranty {
+  id: string
+  title: string
+  /** Alış tarihi, YYYY-MM-DD */
+  date: string
+  /** Garantinin son günü, YYYY-MM-DD */
+  until: string
+  note: string
+  /** Garanti belgesi ya da fatura fotoğrafının kimliği (`photos` tablosunda) */
+  photo?: string
   createdAt: number
 }
 

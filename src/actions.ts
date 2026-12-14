@@ -8,7 +8,25 @@ export type AddInit =
   | { kind: 'recurring'; rec: Recurring; month: string }
 
 export type Tab = 'summary' | 'tx' | 'inst' | 'more'
-export type MoreView = 'reports' | 'goals' | 'debts' | 'sync' | 'recurring' | 'categories' | 'accounts' | 'templates' | 'calendar' | 'people' | 'backup' | 'install'
+export type MoreView =
+  | 'reports'
+  | 'forecast'
+  | 'goals'
+  | 'debts'
+  | 'settle'
+  | 'tags'
+  | 'warranties'
+  | 'import'
+  | 'lock'
+  | 'sync'
+  | 'recurring'
+  | 'categories'
+  | 'accounts'
+  | 'templates'
+  | 'calendar'
+  | 'people'
+  | 'backup'
+  | 'install'
 
 export interface Actions {
   openAdd: (init: AddInit) => void
