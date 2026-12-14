@@ -1,5 +1,5 @@
 import Dexie, { type EntityTable } from 'dexie'
-import type { Account, Category, Debt, Installment, Recurring, Setting, Template, Transaction } from './types'
+import type { Account, Category, Debt, Goal, Installment, Recurring, Setting, Template, Transaction } from './types'
 import { DEFAULT_ACCOUNTS, DEFAULT_CATEGORIES } from './defaults'
 import { todayStr } from './lib/dates'
 
@@ -12,6 +12,18 @@ export interface SyncQueueItem {
   at: number
 }
 
+/** Fiş/fatura fotoğrafı. Yalnızca bu telefonda durur; eşitleme açıksa sunucuya ayrıca yüklenir. */
+export interface PhotoRecord {
+  id: string
+  data: ArrayBuffer
+  type: string
+  w: number
+  h: number
+  /** 0: sunucuya gönderilecek, 1: sunucuda var */
+  up: number
+  createdAt: number
+}
+
 class KumbaraDB extends Dexie {
   transactions!: EntityTable<Transaction, 'id'>
   installments!: EntityTable<Installment, 'id'>
@@ -22,6 +34,8 @@ class KumbaraDB extends Dexie {
   templates!: EntityTable<Template, 'id'>
   debts!: EntityTable<Debt, 'id'>
   syncq!: EntityTable<SyncQueueItem, 'k'>
+  goals!: EntityTable<Goal, 'id'>
+  photos!: EntityTable<PhotoRecord, 'id'>
 
   constructor() {
     super('kumbara')
@@ -51,6 +65,11 @@ class KumbaraDB extends Dexie {
     this.version(4).stores({
       debts: 'id',
       syncq: 'k',
+    })
+    // 0.5: birikim hedefleri ve fiş fotoğrafları
+    this.version(5).stores({
+      goals: 'id',
+      photos: 'id, up, createdAt',
     })
     this.on('populate', (tx) => {
       tx.table('categories').bulkAdd(DEFAULT_CATEGORIES)

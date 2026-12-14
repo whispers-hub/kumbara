@@ -15,7 +15,8 @@ class SyncServerTest(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.store = ks.Store(os.path.join(self.dir, 'k.db'))
-        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), ks.make_handler(self.store, 'gizli-kod-1234567890'))
+        self.photos = os.path.join(self.dir, 'photos')
+        self.httpd = ThreadingHTTPServer(('127.0.0.1', 0), ks.make_handler(self.store, 'gizli-kod-1234567890', photos_dir=self.photos))
         threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
         self.base = f'http://127.0.0.1:{self.httpd.server_address[1]}'
 
@@ -69,6 +70,41 @@ class SyncServerTest(unittest.TestCase):
         self.assertEqual(headers['Access-Control-Allow-Origin'], 'https://whispers-hub.github.io')
         _, _, headers = self.call('GET', '/api/status', token=None, origin='https://kotu.example')
         self.assertIsNone(headers['Access-Control-Allow-Origin'])
+
+
+    def raw(self, method, path, data=None, token='gizli-kod-1234567890'):
+        req = urllib.request.Request(self.base + path, method=method, data=data)
+        req.add_header('Authorization', f'Bearer {token}')
+        if data is not None:
+            req.add_header('Content-Type', 'image/jpeg')
+        try:
+            with urllib.request.urlopen(req) as r:
+                return r.status, r.read()
+        except urllib.error.HTTPError as e:
+            return e.code, e.read()
+
+    def test_receipt_photo_is_stored_for_the_other_phone_and_pruned_after_delete(self):
+        jpeg = b'\xff\xd8\xff\xe0' + b'x' * 1000
+        self.assertEqual(self.raw('PUT', '/api/photos/foto-1', jpeg)[0], 200)
+        self.assertEqual(self.raw('GET', '/api/photos/foto-1'), (200, jpeg))
+        self.assertEqual(self.raw('GET', '/api/photos/foto-1', token='yanlis')[0], 401)
+        self.assertEqual(self.raw('GET', '/api/photos/yok')[0], 404)
+        self.assertEqual(self.raw('PUT', '/api/photos/foto-2', b'<html>')[0], 400)
+        self.assertEqual(self.raw('PUT', '/api/photos/..%2Fkumbara', jpeg)[0], 400)
+
+        # Kayıt fotoğrafı kullanırken silinmez; kayıt silinince bir gün sonra temizlenir.
+        tx = {'id': 't1', 'photo': 'foto-1'}
+        self.call('POST', '/api/changes', {'changes': [{'t': 'transactions', 'id': 't1', 'u': 1, 'd': tx}]})
+        later = __import__('time').time() + 2 * ks.PHOTO_KEEP
+        self.assertEqual(ks.prune_photos(self.store, self.photos, now=later), 0)
+        self.call('POST', '/api/changes', {'changes': [{'t': 'transactions', 'id': 't1', 'u': 2, 'd': None}]})
+        self.assertEqual(ks.prune_photos(self.store, self.photos), 0)
+        self.assertEqual(ks.prune_photos(self.store, self.photos, now=later), 1)
+        self.assertEqual(self.raw('GET', '/api/photos/foto-1')[0], 404)
+
+    def test_telegram_status_when_bot_is_not_set_up(self):
+        self.assertEqual(self.call('GET', '/api/telegram')[1], {'configured': False})
+        self.assertEqual(self.call('GET', '/api/telegram', token='yanlis')[0], 401)
 
 
 if __name__ == '__main__':

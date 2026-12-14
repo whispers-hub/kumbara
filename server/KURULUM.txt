@@ -28,14 +28,44 @@ Ek paket gerekmez.
    (iPhone'da ana ekrana eklenmis uygulama Safari'de acilan baglantiyi gormez;
    adresi ve kodu uygulamada elle yaz.)
 
+TELEGRAM HATIRLATMALARI (istege bagli)
+--------------------------------------
+Her gun secilen saatte (varsayilan 09:00) o gunun, yarinin ve 3 gun sonrasinin
+odemelerini ve gecikenleri Telegram'dan yazar.
+
+7) Telefonda Telegram'i ac, @BotFather'i bul, /newbot yaz.
+   Bota bir ad ver (ornek: Kumbara Evimiz), sonra "bot" ile biten bir kullanici adi
+   (ornek: KumbaraEvimizBot). BotFather bir ANAHTAR (token) verir:
+       123456789:AAH...
+   Bunu kopyala; kimseyle paylasma.
+
+8) VDS'te telegram_kur.bat dosyasini calistir, anahtari yapistir, Enter.
+   "Bot hazir" yazar. Anahtar yalnizca data\telegram.json dosyasinda durur.
+   Sunucu aciksa yeniden baslatmana gerek yok (en gec bir dakikada devreye girer).
+
+9) Iki telefonda da: Kumbara > Diger > Ortak kullanim > Telegram hatirlatmalari >
+   "Telegram'a katil". Telegram acilinca BASLAT'a dokun.
+   Ayni yerden mesaj saatini sec, "Deneme mesaji gonder" ile dene.
+   Botta /bugun yazarsan onumuzdeki 7 gunu, /durdur yazarsan kapatir.
+
+ESKI SURUMDEN GUNCELLEME
+------------------------
+0.4 ile kurduysan: durdur.bat -> bu klasordeki dosyalari VDS'teki server klasorunun
+ustune kopyala (data klasorune dokunma) -> sunucuyu yeniden baslat
+(otomatik_baslat.bat ya da Windows'u yeniden baslat).
+
 Diger dosyalar
 --------------
 baslat.bat           Sunucuyu bu pencerede calistirir (deneme icin).
 durdur.bat           Calisan sunucuyu kapatir.
 kod_yenile.bat       Erisim kodunu degistirir; iki telefona yeni kodu girmen gerekir.
+telegram_kur.bat     Telegram botunu kurar ya da anahtarini degistirir.
+telegram_kapat.bat   Telegram hatirlatmalarini kapatir.
 otomatik_baslat.bat kaldir   Baslangic gorevini siler.
 kumbara_sync.log     Sunucu gunlugu.
 data\kumbara.db      Tum veriler. Arada bir yedegini almak iyi olur.
+data\photos\         Fis/fatura fotograflari. Silinen kayitlarinkiler bir gun sonra temizlenir.
+data\telegram.json   Telegram bot anahtari ve katilanlar.
 
 Not: Sunucu yalnizca bu bilgisayardan (127.0.0.1:8795) dinler; disariya port acman gerekmez.
 Telefonlar sunucuya Tailscale Funnel'in https adresi uzerinden ulasir.

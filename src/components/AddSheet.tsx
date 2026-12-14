@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { Calendar, Check, ChevronLeft, Delete, Layers, Star, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react'
+import { Calendar, Camera, Check, ChevronLeft, Delete, ImageOff, Layers, Loader2, Paperclip, RefreshCw, Star, StickyNote, Trash2, User, type LucideIcon } from 'lucide-react'
 import { db } from '../db'
 import { useData } from '../data'
 import { useActions, type AddInit } from '../actions'
@@ -10,10 +10,13 @@ import { addDays, addMonths, currentMonth, dateInMonth, monthDiff, monthLabel, m
 import { useQuickData } from '../lib/hooks'
 import { findTemplate, noteSuggestions, quickPicks, type QuickPick } from '../lib/quick'
 import { cx, requestPersist, uid } from '../lib/util'
+import { compressImage, dropPhoto, savePhoto, usePhoto, type Compressed } from '../lib/photos'
+import { getConfig } from '../lib/sync'
 import { CatBadge, ConfirmButton, Segmented, Sheet } from './ui'
+import { PhotoViewer } from './PhotoViewer'
 
 const INST_COUNTS = [2, 3, 4, 5, 6, 8, 9, 10, 12, 18, 24, 36]
-type Panel = 'cat' | 'account' | 'person' | 'note' | 'inst'
+type Panel = 'cat' | 'account' | 'person' | 'note' | 'inst' | 'photo'
 
 /** Hızlı kayıt: tutar → kategori → kaydet. Taksitli alışveriş de buradan girilir. */
 export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void }) {
@@ -54,7 +57,44 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
   const [panel, setPanel] = useState<Panel>(startsAsInstallment ? 'inst' : 'cat')
   const [error, setError] = useState('')
   const [asTemplate, setAsTemplate] = useState(false)
+  const [newPhoto, setNewPhoto] = useState<(Compressed & { url: string }) | null>(null)
+  const [dropOld, setDropOld] = useState(false)
+  const [photoBusy, setPhotoBusy] = useState(false)
+  const [viewing, setViewing] = useState(false)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const oldPhoto = dropOld ? undefined : tx?.photo
+  const oldPhotoState = usePhoto(newPhoto ? undefined : oldPhoto)
+  const photoUrl = newPhoto?.url ?? (oldPhotoState.state === 'ready' ? oldPhotoState.url : undefined)
+  const hasPhoto = !!newPhoto || !!oldPhoto
   const busy = useRef(false)
+
+  useEffect(
+    () => () => {
+      if (newPhoto) URL.revokeObjectURL(newPhoto.url)
+    },
+    [newPhoto],
+  )
+
+  async function pickPhoto(file: File | undefined) {
+    if (!file) return
+    setPhotoBusy(true)
+    setPanel('photo')
+    try {
+      const c = await compressImage(file)
+      setNewPhoto({ ...c, url: URL.createObjectURL(new Blob([c.data], { type: c.type })) })
+      setError('')
+    } catch {
+      setError('Fotoğraf okunamadı')
+    } finally {
+      setPhotoBusy(false)
+    }
+  }
+
+  function removePhoto() {
+    setNewPhoto(null)
+    setDropOld(true)
+    setPanel('cat')
+  }
   // Hazır gelen tutar (düzenli ödeme, şablon) ilk tuşla silinip yerine yazılır.
   const fresh = useRef(init.kind === 'recurring')
 
@@ -132,7 +172,13 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
         await db.installments.add({ id: uid(), ...data, createdAt: Date.now() })
       }
     } else {
-      const data = { type, amount, categoryId, accountId, person, date, note: cleanNote }
+      let photo = oldPhoto
+      if (newPhoto) {
+        photo = uid()
+        await savePhoto(photo, newPhoto)
+      }
+      if (tx?.photo && tx.photo !== photo) await dropPhoto(tx.photo)
+      const data = { type, amount, categoryId, accountId, person, date, note: cleanNote, photo }
       if (tx) await db.transactions.put({ ...tx, ...data })
       else
         await db.transactions.add({
@@ -158,6 +204,7 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
 
   async function remove() {
     if (tx) await db.transactions.delete(tx.id)
+    if (tx?.photo) await dropPhoto(tx.photo)
     if (inst) await db.installments.delete(inst.id)
     toast('Silindi')
     onClose()
@@ -282,6 +329,26 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
             <span className="max-w-28 truncate">{note || 'Not'}</span>
           </Chip>
         )}
+        {!isInstallment && (
+          <Chip
+            icon={hasPhoto ? Paperclip : Camera}
+            active={panel === 'photo' || hasPhoto}
+            onClick={() => (hasPhoto || photoBusy ? setPanel(panel === 'photo' ? 'cat' : 'photo') : fileRef.current?.click())}
+          >
+            {hasPhoto ? 'Fiş var' : 'Fiş ekle'}
+          </Chip>
+        )}
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          aria-label="Fiş fotoğrafı seç"
+          onChange={(e) => {
+            void pickPhoto(e.target.files?.[0])
+            e.target.value = ''
+          }}
+        />
       </div>
 
       <div className={cx('overflow-y-auto overscroll-contain', isInstallment ? 'h-[clamp(120px,20dvh,180px)]' : 'h-[clamp(150px,27dvh,224px)]')}>
@@ -410,6 +477,46 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
           </PanelList>
         )}
 
+        {panel === 'photo' && (
+          <PanelList title="Fiş / fatura fotoğrafı" onBack={() => setPanel('cat')}>
+            <div className="flex gap-3">
+              <button
+                type="button"
+                onClick={() => photoUrl && setViewing(true)}
+                aria-label="Fotoğrafı büyüt"
+                className="grid h-28 w-24 shrink-0 place-items-center overflow-hidden rounded-xl border border-line bg-surface-2 text-muted"
+              >
+                {photoBusy || (!photoUrl && oldPhotoState.state === 'loading' && hasPhoto) ? (
+                  <Loader2 size={22} className="animate-spin" />
+                ) : photoUrl ? (
+                  <img src={photoUrl} alt="Fiş" className="h-full w-full object-cover" />
+                ) : (
+                  <ImageOff size={22} />
+                )}
+              </button>
+              <div className="flex min-w-0 flex-1 flex-col gap-2">
+                <button type="button" onClick={() => fileRef.current?.click()} className="btn btn-soft justify-start">
+                  <RefreshCw size={16} />
+                  {hasPhoto ? 'Değiştir' : 'Fotoğraf seç'}
+                </button>
+                {hasPhoto && (
+                  <button type="button" onClick={removePhoto} className="btn btn-soft justify-start text-expense">
+                    <Trash2 size={16} />
+                    Kaldır
+                  </button>
+                )}
+              </div>
+            </div>
+            <p className="text-xs text-muted">
+              {oldPhotoState.state === 'missing' && !newPhoto
+                ? oldPhotoState.reason
+                : getConfig()
+                  ? 'Eşitleme açık: fotoğraf sunucuya da yüklenir, eşin de görür. Yedek dosyasına girmez.'
+                  : 'Fotoğraf yalnızca bu telefonda durur ve yedek dosyasına girmez.'}
+            </p>
+          </PanelList>
+        )}
+
         {panel === 'inst' && (
           <PanelList title="Taksit sayısı" onBack={() => setPanel('cat')}>
             <div className="grid grid-cols-7 gap-1.5">
@@ -446,6 +553,7 @@ export function AddSheet({ init, onClose }: { init: AddInit; onClose: () => void
       </div>
 
       <Keypad onPress={press} />
+      {viewing && photoUrl && <PhotoViewer url={photoUrl} onClose={() => setViewing(false)} />}
 
       <button type="button" onClick={() => void save()} className={cx('btn mt-3 w-full text-base', type === 'income' ? 'bg-income text-white' : 'btn-primary')}>
         <Check size={20} />

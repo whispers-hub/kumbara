@@ -3,13 +3,14 @@ import { Check, ChevronLeft, ChevronRight, Info } from 'lucide-react'
 import { db, setSetting } from '../db'
 import { useData } from '../data'
 import { useActions } from '../actions'
-import { useStatementEntries } from '../lib/hooks'
+import { useCardStatuses, useStatementEntries } from '../lib/hooks'
 import { addMonths, daysBetween, monthName, shortDate, todayStr } from '../lib/dates'
 import { lastClosedMonth, paidKey, statementOf, statementTotal } from '../lib/statement'
 import { formatTL } from '../lib/money'
 import { cx } from '../lib/util'
 import { Sheet } from './ui'
 import { EntryRow } from './EntryRow'
+import { LimitMeter } from './LimitMeter'
 
 /** Kredi kartının ekstresi: dönemdeki harcamalar, taksitler, son ödeme ve "ödendi" işareti. */
 export function StatementSheet({ accountId, onClose }: { accountId: string; onClose: () => void }) {
@@ -18,6 +19,7 @@ export function StatementSheet({ accountId, onClose }: { accountId: string; onCl
   const today = todayStr()
   const closedMonth = acc ? lastClosedMonth(acc, today) : today.slice(0, 7)
   const [month, setMonth] = useState(closedMonth)
+  const limit = useCardStatuses(acc ? [acc] : [], today)?.[0]?.limit
 
   if (!acc?.cutoffDay) {
     return (
@@ -29,6 +31,7 @@ export function StatementSheet({ accountId, onClose }: { accountId: string; onCl
   const isOpen = month > closedMonth
   return (
     <Sheet title={`${acc.name} ekstresi`} onClose={onClose}>
+      {limit && <LimitMeter use={limit} className="mb-3 rounded-2xl border border-line/60 p-3" />}
       <div className="flex items-center justify-between rounded-2xl bg-surface-2 p-1">
         <button type="button" onClick={() => setMonth(addMonths(month, -1))} aria-label="Önceki ekstre" className="grid size-10 place-items-center rounded-xl active:bg-line">
           <ChevronLeft size={20} />

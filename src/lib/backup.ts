@@ -1,5 +1,5 @@
 import { db } from '../db'
-import type { Account, Category, Debt, Installment, Recurring, Setting, Template, Transaction } from '../types'
+import type { Account, Category, Debt, Goal, Installment, Recurring, Setting, Template, Transaction } from '../types'
 import { currentMonth, dateInMonth } from './dates'
 import { instDay, occurrences } from './installments'
 
@@ -18,6 +18,8 @@ export interface BackupFile {
     templates?: Template[]
     /** 0.4 ile geldi; eski yedeklerde yok. */
     debts?: Debt[]
+    /** 0.5 ile geldi; eski yedeklerde yok. Fiş fotoğrafları yedeğe girmez. */
+    goals?: Goal[]
   }
 }
 
@@ -35,6 +37,7 @@ export async function makeBackup(): Promise<BackupFile> {
       settings: await db.settings.toArray(),
       templates: await db.templates.toArray(),
       debts: await db.debts.toArray(),
+      goals: await db.goals.toArray(),
     },
   }
 }
@@ -58,8 +61,10 @@ export function parseBackup(text: string): BackupFile {
 }
 
 export async function restoreBackup(b: BackupFile): Promise<void> {
-  await db.transaction('rw', db.tables, async () => {
-    for (const t of db.tables) await t.clear()
+  // Fotoğraflar yedekte olmadığı için silinmez; aynı kayıtlar geri gelince yine görünür.
+  const tables = db.tables.filter((t) => t.name !== 'photos')
+  await db.transaction('rw', tables, async () => {
+    for (const t of tables) await t.clear()
     await db.transactions.bulkAdd(b.data.transactions)
     await db.installments.bulkAdd(b.data.installments)
     await db.recurring.bulkAdd(b.data.recurring)
@@ -68,6 +73,7 @@ export async function restoreBackup(b: BackupFile): Promise<void> {
     await db.settings.bulkAdd(b.data.settings)
     await db.templates.bulkAdd(Array.isArray(b.data.templates) ? b.data.templates : [])
     await db.debts.bulkAdd(Array.isArray(b.data.debts) ? b.data.debts : [])
+    await db.goals.bulkAdd(Array.isArray(b.data.goals) ? b.data.goals : [])
   })
 }
 

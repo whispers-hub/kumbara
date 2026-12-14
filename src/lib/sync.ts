@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from 'react'
 import { db, type SyncQueueItem } from '../db'
 
 /** Eşinle paylaşılan tablolar. `syncq` (kuyruk) bu telefona özel. */
-export const SYNC_TABLES = ['transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'settings'] as const
+export const SYNC_TABLES = ['transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'goals', 'settings'] as const
 /** Telefona özel ayarlar: eşitlenmez (son seçilen hesap/kişi gibi). */
 export const LOCAL_SETTINGS = new Set(['lastAccountId', 'lastPerson', 'installHintDismissed', 'lastBackupAt'])
 
@@ -12,7 +12,12 @@ export interface SyncConfig {
   /** Sunucudan en son alınan değişikliğin sırası */
   lastSeq: number
   lastAt?: number
+  /** Eşitlenen tablo listesinin sürümü; değişince her şey baştan alınır */
+  schema?: number
 }
+
+/** SYNC_TABLES'a tablo eklenince artar: eski sürüm yeni tablonun kayıtlarını atlamış olabilir. */
+const SCHEMA = 2
 
 export interface Change {
   t: string
@@ -41,7 +46,9 @@ const CFG_KEY = 'kumbara-sync'
 function loadConfig(): SyncConfig | null {
   try {
     const c = JSON.parse(localStorage.getItem(CFG_KEY) || 'null') as SyncConfig | null
-    return c && typeof c.url === 'string' && typeof c.token === 'string' ? { ...c, lastSeq: Number(c.lastSeq) || 0 } : null
+    if (!c || typeof c.url !== 'string' || typeof c.token !== 'string') return null
+    // Aynı kayıtlar yeniden gelirse "sonra değişen kazanır" kuralı onları atlar; baştan almak güvenli.
+    return { ...c, lastSeq: c.schema === SCHEMA ? Number(c.lastSeq) || 0 : 0, schema: SCHEMA }
   } catch {
     return null
   }
@@ -125,18 +132,21 @@ export function normalizeUrl(raw: string): string {
   return u
 }
 
-async function api<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
-  let res: Response
+async function request(cfg: Pick<SyncConfig, 'url' | 'token'>, method: string, path: string, body?: BodyInit, type?: string): Promise<Response> {
   try {
-    res = await fetch(cfg.url + path, {
+    return await fetch(cfg.url + path, {
       method,
       cache: 'no-store',
-      headers: { Authorization: `Bearer ${cfg.token}`, ...(body ? { 'Content-Type': 'application/json' } : {}) },
-      body: body ? JSON.stringify(body) : undefined,
+      headers: { Authorization: `Bearer ${cfg.token}`, ...(type ? { 'Content-Type': type } : {}) },
+      body,
     })
   } catch {
     throw new SyncError('Sunucuya ulaşılamadı. İnterneti ve sunucunun açık olduğunu kontrol et.')
   }
+}
+
+export async function api<T>(cfg: Pick<SyncConfig, 'url' | 'token'>, method: 'GET' | 'POST', path: string, body?: unknown): Promise<T> {
+  const res = await request(cfg, method, path, body ? JSON.stringify(body) : undefined, body ? 'application/json' : undefined)
   if (res.status === 401) throw new SyncError('Erişim kodu yanlış')
   if (!res.ok) throw new SyncError(`Sunucu hata verdi (${res.status})`)
   return (await res.json()) as T
@@ -218,6 +228,38 @@ async function push(cfg: SyncConfig) {
   }
 }
 
+// ---------------------------------------------------------------- fiş fotoğrafları
+
+const photoPath = (id: string) => `/api/photos/${encodeURIComponent(id)}`
+
+/** Bu telefonda çekilip henüz sunucuya gitmemiş fotoğrafları yükler (kayıtlar gönderildikten sonra). */
+async function uploadPhotos(cfg: SyncConfig) {
+  for (const id of (await db.photos.where('up').equals(0).primaryKeys()).map(String)) {
+    const p = await db.photos.get(id)
+    if (!p || config !== cfg) return
+    const res = await request(cfg, 'PUT', photoPath(id), new Blob([p.data], { type: p.type }), p.type)
+    if (res.status === 401) throw new SyncError('Erişim kodu yanlış')
+    // 413: sunucu çok büyük buldu; tekrar denemenin yararı yok.
+    if (res.ok || res.status === 413) await db.photos.update(id, { up: res.ok ? 1 : -1 })
+  }
+}
+
+/** Eşin çektiği fotoğrafı sunucudan alıp bu telefona kaydeder. */
+export async function downloadPhoto(id: string): Promise<'ok' | 'absent' | 'error'> {
+  const cfg = config
+  if (!cfg) return 'absent'
+  try {
+    const res = await request(cfg, 'GET', photoPath(id))
+    if (res.status === 404) return 'absent'
+    if (!res.ok) return 'error'
+    const data = await res.arrayBuffer()
+    await db.photos.put({ id, data, type: res.headers.get('Content-Type') || 'image/jpeg', w: 0, h: 0, up: 1, createdAt: Date.now() })
+    return 'ok'
+  } catch {
+    return 'error'
+  }
+}
+
 let running: Promise<void> | null = null
 let again = false
 
@@ -250,6 +292,7 @@ async function cycle() {
   try {
     await pull(cfg)
     if (config) await push(config)
+    if (config) await uploadPhotos(config)
     if (!config) return
     saveConfig({ ...config, lastAt: Date.now() })
     setStatus({ state: 'idle', lastAt: config.lastAt })
@@ -296,7 +339,7 @@ export async function connectAndUpload(url: string, token: string) {
     await db.syncq.clear()
     await db.syncq.bulkPut(items)
   })
-  saveConfig({ url, token, lastSeq: 0 })
+  saveConfig({ url, token, lastSeq: 0, schema: SCHEMA })
   await syncOrThrow()
 }
 
@@ -310,7 +353,7 @@ export async function connectAndDownload(url: string, token: string) {
     }
     await db.syncq.clear()
   })
-  saveConfig({ url, token, lastSeq: 0 })
+  saveConfig({ url, token, lastSeq: 0, schema: SCHEMA })
   await syncOrThrow()
 }
 

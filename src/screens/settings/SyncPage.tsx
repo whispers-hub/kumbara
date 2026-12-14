@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
-import { Cloud, CloudAlert, Link2, RefreshCw } from 'lucide-react'
+import { Cloud, CloudAlert, Link2, RefreshCw, Send, X } from 'lucide-react'
 import { db, setSetting } from '../../db'
 import { useData } from '../../data'
 import { useActions } from '../../actions'
@@ -9,6 +9,7 @@ import { makeBackup, shareOrDownload } from '../../lib/backup'
 import { todayStr } from '../../lib/dates'
 import { cx } from '../../lib/util'
 import {
+  api,
   clearInvite,
   connectAndDownload,
   connectAndUpload,
@@ -296,6 +297,8 @@ function Connected() {
         </dl>
       </section>
 
+      <TelegramSection />
+
       <section className="rounded-2xl border border-line/60 bg-surface p-4">
         <h3 className="font-semibold">Bu telefon kimin?</h3>
         <p className="mb-3 mt-1 text-sm text-muted">Yeni kayıtta “kim harcadı” buna göre seçili gelir.</p>
@@ -320,5 +323,141 @@ function Connected() {
         Bağlantıyı kes
       </ConfirmButton>
     </div>
+  )
+}
+
+interface TgStatus {
+  configured: boolean
+  bot?: string
+  link?: string
+  hour?: number
+  chats?: { id: number; name: string }[]
+  sent?: number
+}
+
+/** Sunucudaki Telegram botu: eşler katılır, her gün ödemeler mesajla gelir. */
+function TelegramSection() {
+  const cfg = getConfig()
+  const { toast } = useActions()
+  const [st, setSt] = useState<TgStatus | null>(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function load() {
+    if (!cfg) return
+    setErr('')
+    try {
+      setSt(await api<TgStatus>(cfg, 'GET', '/api/telegram'))
+    } catch (e) {
+      const m = e instanceof Error ? e.message : String(e)
+      setErr(m.includes('(404)') ? 'Sunucu eski sürüm. VDS\'teki server klasörünü yeni dosyalarla değiştirip sunucuyu yeniden başlat.' : m)
+    }
+  }
+
+  useEffect(() => {
+    void load()
+  }, [])
+
+  async function post(body: Record<string, unknown>) {
+    if (!cfg) return
+    setBusy(true)
+    try {
+      const r = await api<TgStatus>(cfg, 'POST', '/api/telegram', body)
+      setSt(r)
+      return r
+    } catch (e) {
+      toast(e instanceof Error ? e.message : String(e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function test() {
+    const r = await post({ test: true })
+    if (r) toast(r.sent ? `Deneme mesajı ${r.sent} kişiye gönderildi` : 'Önce Telegram\'a katılın')
+  }
+
+  const chats = st?.chats ?? []
+  return (
+    <section className="rounded-2xl border border-line/60 bg-surface p-4">
+      <h3 className="flex items-center gap-2 font-semibold">
+        <Send size={18} className="text-primary" />
+        Telegram hatırlatmaları
+      </h3>
+      {err ? (
+        <>
+          <p className="mt-1 text-sm text-warn">{err}</p>
+          <button type="button" onClick={() => void load()} className="btn btn-soft mt-3 w-full">
+            <RefreshCw size={16} />
+            Yeniden dene
+          </button>
+        </>
+      ) : !st ? (
+        <p className="mt-1 text-sm text-muted">Sunucuya soruluyor…</p>
+      ) : !st.configured ? (
+        <>
+          <p className="mt-1 text-sm text-muted">
+            Ödeme günlerinde (kira, taksit, kart ekstresi, borç) Telegram'dan mesaj gelsin istersen VDS'te <b>server</b> klasöründeki <b>telegram_kur.bat</b>{' '}
+            dosyasını çalıştır; adımlar KURULUM.txt'de. Sonra burayı yenile.
+          </p>
+          <button type="button" onClick={() => void load()} className="btn btn-soft mt-3 w-full">
+            <RefreshCw size={16} />
+            Yenile
+          </button>
+        </>
+      ) : (
+        <>
+          <p className="mt-1 text-sm text-muted">
+            Her gün o günün, yarının ve 3 gün sonrasının ödemeleri ile gecikenler <b className="text-fg">@{st.bot}</b> üzerinden gelir. İkiniz de kendi telefonunuzda dokunun, Telegram açılınca
+            “Başlat”a basın.
+          </p>
+          <a href={st.link} target="_blank" rel="noopener noreferrer" className="btn btn-primary mt-3 w-full">
+            <Send size={18} />
+            Telegram'a katıl
+          </a>
+          <div className="mt-3 flex items-center justify-between gap-3 rounded-xl bg-surface-2 px-3 py-2">
+            <span className="text-sm">Mesaj saati</span>
+            <select
+              value={st.hour ?? 9}
+              disabled={busy}
+              onChange={(e) => void post({ hour: Number(e.target.value) })}
+              aria-label="Mesaj saati"
+              className="rounded-lg border border-line bg-surface px-2 py-1.5 text-sm tabular-nums"
+            >
+              {Array.from({ length: 16 }, (_, i) => i + 6).map((h) => (
+                <option key={h} value={h}>
+                  {String(h).padStart(2, '0')}:00
+                </option>
+              ))}
+            </select>
+          </div>
+          <div className="mt-3 text-sm">
+            <div className="text-xs font-medium text-muted">Katılanlar</div>
+            {chats.length === 0 ? (
+              <p className="mt-1 text-xs text-muted">Henüz kimse katılmadı.</p>
+            ) : (
+              <ul className="mt-1 flex flex-wrap gap-1.5">
+                {chats.map((c) => (
+                  <li key={c.id} className="flex items-center gap-1 rounded-full bg-surface-2 py-1 pl-3 pr-1">
+                    {c.name}
+                    <ConfirmButton
+                      onConfirm={() => void post({ remove: c.id })}
+                      confirm="Çıkar?"
+                      className="grid size-6 place-items-center rounded-full text-muted"
+                      armedClassName="!w-auto !bg-expense !px-2 !text-xs !font-semibold !text-white"
+                    >
+                      <X size={14} />
+                    </ConfirmButton>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+          <button type="button" disabled={busy || !chats.length} onClick={() => void test()} className="btn btn-soft mt-3 w-full">
+            Deneme mesajı gönder
+          </button>
+        </>
+      )}
+    </section>
   )
 }

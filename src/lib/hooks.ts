@@ -5,7 +5,8 @@ import type { Account } from '../types'
 import { addDays, addMonths, dateInMonth, todayStr } from './dates'
 import { buildEntries, buildRangeEntries } from './month'
 import { autoMonths } from './recurring'
-import { hasStatement, lastClosedMonth, statementOf, statementTotal, type Statement } from './statement'
+import { hasStatement, lastClosedMonth, paidKey, statementOf, statementTotal, type Statement } from './statement'
+import { futureInstallments, limitUse, type LimitUse } from './limit'
 
 /** Ayın kayıtları ve o aya düşen taksitler; veri değişince kendiliğinden yenilenir. */
 export function useMonthEntries(month: string) {
@@ -39,12 +40,14 @@ export interface CardStatus {
   open: Statement
   closedTotal: number
   openTotal: number
+  /** Kartın limiti girilmişse kullanılan ve kullanılabilir limit */
+  limit?: LimitUse
 }
 
 /** Kesim günü girilmiş her kart için son kesilen ekstre ve açık dönem toplamları. */
 export function useCardStatuses(accounts: Account[], today: string) {
   const cards = accounts.filter((a) => !a.hidden && hasStatement(a))
-  const key = cards.map((a) => `${a.id}:${a.name}:${a.cutoffDay}:${a.dueDay}`).join('|')
+  const key = cards.map((a) => `${a.id}:${a.name}:${a.cutoffDay}:${a.dueDay}:${a.limit}`).join('|')
   return useLiveQuery(async (): Promise<CardStatus[]> => {
     if (!cards.length) return []
     const base = cards.map((acc) => {
@@ -55,16 +58,20 @@ export function useCardStatuses(accounts: Account[], today: string) {
     const to = base.map((b) => b.open.cutoff).sort().at(-1)!
     const txs = await db.transactions.where('date').between(from, to, true, true).toArray()
     const insts = await db.installments.toArray()
+    const paid = new Set((await db.settings.where('key').startsWith('stmt:').toArray()).map((x) => x.key))
     return base.map(({ acc, closed, open }) => {
       const t = txs.filter((x) => x.accountId === acc.id)
       const i = insts.filter((x) => x.accountId === acc.id)
-      return {
-        acc,
-        closed,
-        open,
-        closedTotal: statementTotal(buildRangeEntries(closed.start, closed.cutoff, t, i)),
-        openTotal: statementTotal(buildRangeEntries(open.start, open.cutoff, t, i)),
-      }
+      const closedTotal = statementTotal(buildRangeEntries(closed.start, closed.cutoff, t, i))
+      const openTotal = statementTotal(buildRangeEntries(open.start, open.cutoff, t, i))
+      const limit = acc.limit
+        ? limitUse(acc.limit, {
+            open: openTotal,
+            closedUnpaid: paid.has(paidKey(acc, closed)) ? 0 : closedTotal,
+            future: futureInstallments(i, open.cutoff),
+          })
+        : undefined
+      return { acc, closed, open, closedTotal, openTotal, limit }
     })
   }, [key, today])
 }

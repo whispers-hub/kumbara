@@ -6,6 +6,7 @@ import { useActions } from '../../actions'
 import { KIND_ICON, KIND_LABEL } from '../../icons'
 import type { Account, AccountKind } from '../../types'
 import { cx, uid } from '../../lib/util'
+import { formatTL, kurusToRaw, parseAmount } from '../../lib/money'
 import { Field, Page, Segmented, Sheet, Toggle, inputClass } from '../../components/ui'
 
 export function AccountsPage({ onBack }: { onBack: () => void }) {
@@ -40,6 +41,7 @@ export function AccountsPage({ onBack }: { onBack: () => void }) {
                     {KIND_LABEL[a.kind]}
                     {a.kind === 'credit' && a.cutoffDay ? ` · kesim ${a.cutoffDay}` : ''}
                     {a.kind === 'credit' && a.dueDay ? ` · son ödeme ${a.dueDay}` : ''}
+                    {a.kind === 'credit' && a.limit ? ` · limit ${formatTL(a.limit)}` : ''}
                   </span>
                 </span>
                 {!(a.kind === 'credit' && a.cutoffDay) && <ChevronRight size={18} className="text-muted" />}
@@ -78,6 +80,7 @@ function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) 
   const [kind, setKind] = useState<AccountKind>(acc?.kind ?? 'credit')
   const [cutoffDay, setCutoffDay] = useState(acc?.cutoffDay)
   const [dueDay, setDueDay] = useState(acc?.dueDay)
+  const [limit, setLimit] = useState(acc?.limit ? kurusToRaw(acc.limit) : '')
   const [hidden, setHidden] = useState(!!acc?.hidden)
   const [error, setError] = useState('')
   const visibleCount = accounts.filter((a) => !a.hidden).length
@@ -85,6 +88,8 @@ function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) 
   async function save() {
     if (!name.trim()) return setError('Bir ad yaz (ör. Bonus Kart)')
     if (hidden && !acc?.hidden && visibleCount <= 1) return setError('En az bir hesap görünür kalmalı')
+    const lim = kind === 'credit' && limit.trim() ? parseAmount(limit) : 0
+    if (Number.isNaN(lim)) return setError('Limit tutarı anlaşılmadı')
     await db.accounts.put({
       id: acc?.id ?? uid(),
       name: name.trim(),
@@ -92,6 +97,7 @@ function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) 
       order: acc?.order ?? Math.max(0, ...accounts.map((a) => a.order)) + 1,
       cutoffDay: kind === 'credit' ? cutoffDay : undefined,
       dueDay: kind === 'credit' ? dueDay : undefined,
+      limit: lim || undefined,
       hidden: hidden || undefined,
     })
     toast('Kaydedildi')
@@ -120,6 +126,18 @@ function AccountSheet({ acc, onClose }: { acc?: Account; onClose: () => void }) 
               <DaySelect value={dueDay} onChange={setDueDay} />
             </Field>
           </div>
+        )}
+        {kind === 'credit' && (
+          <Field
+            label="Kart limiti (₺)"
+            hint={
+              cutoffDay
+                ? 'İsteğe bağlı. Girersen kullanılabilir limit görünür; taksitli alışverişin kalanı da limitten düşer.'
+                : 'İsteğe bağlı. Kullanılan limitin hesaplanması için hesap kesim günü de gerekli.'
+            }
+          >
+            <input value={limit} onChange={(e) => setLimit(e.target.value)} inputMode="decimal" placeholder="ör. 50.000" className={cx(inputClass, 'tabular-nums')} />
+          </Field>
         )}
         {acc && (
           <div className="flex items-center justify-between rounded-xl bg-surface-2 px-3 py-2.5">

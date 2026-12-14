@@ -8,6 +8,8 @@ Telefonlar her kaydın en son hâlini gönderir; aynı kayıt iki yerde değişt
     python kumbara_sync.py --durdur        çalışan sunucuyu kapatır
     python kumbara_sync.py --yeni-kod      erişim kodunu yeniler (telefonlara yeniden girilir)
     python kumbara_sync.py --kod           erişim kodunu gösterir
+    python kumbara_sync.py --telegram      Telegram hatırlatma botunu kurar (BotFather anahtarını sorar)
+    python kumbara_sync.py --telegram-kapat Telegram hatırlatmalarını kapatır
 
 Telefonlar sunucuya HTTPS ile ulaşmalı (uygulama https sayfasında çalışıyor). Bunun en kolay yolu
 Tailscale Funnel: `tailscale funnel --bg 8795` (README'de adım adım).
@@ -17,6 +19,7 @@ import argparse
 import hmac
 import json
 import os
+import re
 import secrets
 import sqlite3
 import subprocess
@@ -25,12 +28,14 @@ import threading
 import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
+
+import hatirlatma
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 VERSION = 1
 DEFAULT_PORT = 8795
-TABLES = {'transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'settings'}
+TABLES = {'transactions', 'installments', 'recurring', 'categories', 'accounts', 'templates', 'debts', 'goals', 'settings'}
 ORIGINS = {
     'https://whispers-hub.github.io',
     'http://localhost:5173',
@@ -41,6 +46,9 @@ ORIGINS = {
 MAX_BODY = 8 * 1024 * 1024
 MAX_CHANGES = 1000
 PAGE = 1000
+MAX_PHOTO = 2 * 1024 * 1024
+PHOTO_ID = re.compile(r'^[A-Za-z0-9_-]{1,80}$')
+PHOTO_KEEP = 24 * 3600  # hiçbir kaydın kullanmadığı fotoğraf bir gün sonra silinir
 
 
 def log(msg):
@@ -80,6 +88,26 @@ class Store:
             'more': more,
         }
 
+    def load_tables(self, names):
+        """Hatırlatmalar için tabloların son hâli; ayarlar {anahtar: değer} olarak."""
+        out = {n: [] for n in names}
+        with self.lock:
+            rows = self.db.execute(
+                f'SELECT tbl, data FROM records WHERE data IS NOT NULL AND tbl IN ({",".join("?" * len(names))})', list(names)
+            ).fetchall()
+        for t, d in rows:
+            out[t].append(json.loads(d))
+        if 'settings' in out:
+            out['settings'] = {s.get('key'): s.get('value') for s in out['settings'] if isinstance(s, dict)}
+        return out
+
+    def photo_refs(self):
+        refs = set()
+        for t in self.load_tables(['transactions'])['transactions']:
+            if isinstance(t.get('photo'), str):
+                refs.add(t['photo'])
+        return refs
+
     def apply(self, changes):
         """Yeni ya da daha yeni olanları yazar; sunucudaki daha yeniyse onu geri döner (telefon onu alır)."""
         rejected = []
@@ -113,6 +141,21 @@ def valid_change(c):
     )
 
 
+def prune_photos(store, photos_dir, keep=PHOTO_KEEP, now=None):
+    """Silinen kayıtların fotoğraflarını atar. Yeni yüklenenlere, kaydı henüz gelmemiş olabilir diye, bir gün dokunmaz."""
+    if not os.path.isdir(photos_dir):
+        return 0
+    refs = store.photo_refs()
+    limit = (now or time.time()) - keep
+    removed = 0
+    for name in os.listdir(photos_dir):
+        path = os.path.join(photos_dir, name)
+        if name.endswith('.jpg') and name[:-4] not in refs and os.path.getmtime(path) < limit:
+            os.remove(path)
+            removed += 1
+    return removed
+
+
 def read_or_create_token(data_dir, renew=False):
     path = os.path.join(data_dir, 'erisim_kodu.txt')
     if not renew and os.path.exists(path):
@@ -127,8 +170,12 @@ def read_or_create_token(data_dir, renew=False):
     return token
 
 
-def make_handler(store, token, extra_origins=()):
+def make_handler(store, token, extra_origins=(), photos_dir=None, telegram=None):
     origins = ORIGINS | set(extra_origins)
+
+    def photo_file(path):
+        pid = unquote(path[len('/api/photos/'):])
+        return os.path.join(photos_dir, pid + '.jpg') if photos_dir and PHOTO_ID.match(pid) else None
 
     class Handler(BaseHTTPRequestHandler):
         server_version = 'KumbaraSync'
@@ -161,10 +208,21 @@ def make_handler(store, token, extra_origins=()):
             self.reply(401, {'error': 'Erişim kodu yanlış'})
             return False
 
+        def read_body(self, limit):
+            """Gövdeyi okur; boş ya da çok büyükse hata yanıtını kendisi verir ve None döner."""
+            try:
+                length = int(self.headers.get('Content-Length') or 0)
+            except ValueError:
+                length = -1
+            if length <= 0 or length > limit:
+                self.reply(413 if length > limit else 400, {'error': 'Gövde boş ya da çok büyük'})
+                return None
+            return self.rfile.read(length)
+
         def do_OPTIONS(self):
             self.send_response(204)
             self.cors()
-            self.send_header('Access-Control-Allow-Methods', 'GET, POST, OPTIONS')
+            self.send_header('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS')
             self.send_header('Access-Control-Allow-Headers', 'Authorization, Content-Type')
             self.send_header('Access-Control-Max-Age', '86400')
             self.end_headers()
@@ -193,9 +251,70 @@ def make_handler(store, token, extra_origins=()):
                 except ValueError:
                     return self.reply(400, {'error': 'since sayı olmalı'})
                 return self.reply(200, store.changes(max(0, since)))
+            if url.path == '/api/telegram':
+                if self.authorized():
+                    self.reply(200, telegram.status() if telegram else {'configured': False})
+                return
+            if url.path.startswith('/api/photos/'):
+                if not self.authorized():
+                    return
+                f = photo_file(url.path)
+                if not f or not os.path.exists(f):
+                    return self.reply(404, {'error': 'Fotoğraf yok'})
+                with open(f, 'rb') as fh:
+                    raw = fh.read()
+                self.send_response(200)
+                self.cors()
+                self.send_header('Content-Type', 'image/jpeg')
+                self.send_header('Content-Length', str(len(raw)))
+                self.send_header('Cache-Control', 'private, max-age=31536000, immutable')
+                self.end_headers()
+                self.wfile.write(raw)
+                return
             self.reply(404, {'error': 'Bulunamadı'})
 
+        def do_PUT(self):
+            path = urlsplit(self.path).path
+            if not path.startswith('/api/photos/'):
+                return self.reply(404, {'error': 'Bulunamadı'})
+            if not self.authorized():
+                return
+            f = photo_file(path)
+            if not f:
+                return self.reply(400, {'error': 'Geçersiz fotoğraf kimliği'})
+            raw = self.read_body(MAX_PHOTO)
+            if raw is None:
+                return
+            if not raw.startswith(b'\xff\xd8\xff'):
+                return self.reply(400, {'error': 'Yalnızca JPEG fotoğraf kabul edilir'})
+            os.makedirs(photos_dir, exist_ok=True)
+            tmp = f + '.tmp'
+            with open(tmp, 'wb') as fh:
+                fh.write(raw)
+            os.replace(tmp, f)
+            self.reply(200, {'ok': True})
+
+        def post_telegram(self):
+            if not self.authorized():
+                return
+            raw = self.read_body(10_000)
+            if raw is None:
+                return
+            if not telegram:
+                return self.reply(404, {'error': 'Telegram kapalı'})
+            try:
+                body = json.loads(raw.decode('utf-8'))
+                if not isinstance(body, dict):
+                    raise ValueError('Geçersiz istek')
+                self.reply(200, telegram.update(body))
+            except ValueError as e:
+                self.reply(400, {'error': str(e)})
+            except hatirlatma.TelegramError as e:
+                self.reply(502, {'error': str(e)})
+
         def do_POST(self):
+            if urlsplit(self.path).path == '/api/telegram':
+                return self.post_telegram()
             if urlsplit(self.path).path != '/api/changes':
                 return self.reply(404, {'error': 'Bulunamadı'})
             if not self.authorized():
@@ -263,6 +382,43 @@ def request_stop(data_dir):
     return 1
 
 
+def maintenance(store, photos_dir, stop):
+    """Açılıştan bir dakika sonra ve her 6 saatte bir kullanılmayan fotoğrafları temizler."""
+    wait = 60
+    while not stop.wait(wait):
+        wait = 6 * 3600
+        try:
+            n = prune_photos(store, photos_dir)
+            if n:
+                log(f'{n} kullanılmayan fotoğraf silindi')
+        except OSError as e:
+            log(f'Fotoğraf temizliği yapılamadı: {e}')
+
+
+def setup_telegram(data_dir, off=False):
+    token = read_or_create_token(data_dir)
+    tg = hatirlatma.Telegram(data_dir, lambda: {}, token)
+    if off:
+        tg.disable()
+        print('Telegram hatırlatmaları kapatıldı. Yeniden açmak için telegram_kur.bat.')
+        return 0
+    print('Telegram\'da @BotFather ile bir bot oluştur (/newbot), verdiği anahtarı (token) buraya yapıştır.')
+    bot_token = input('Bot anahtarı: ').strip()
+    if not re.match(r'^\d+:[A-Za-z0-9_-]{30,}$', bot_token):
+        print('Bu bir bot anahtarına benzemiyor (örnek: 123456789:AAH...). Yeniden dene.')
+        return 1
+    try:
+        bot = tg.setup(bot_token)
+    except hatirlatma.TelegramError as e:
+        print(f'Anahtar denenemedi: {e}')
+        return 1
+    print(f'Bot hazır: @{bot}')
+    print('Şimdi ikiniz de telefonda Kumbara > Diğer > Ortak kullanım > Telegram hatırlatmaları > "Telegram\'a katıl" düğmesine dokunun.')
+    print(f'Ya da bu bağlantıyı açın: {tg.status()["link"]}')
+    print('Sunucu çalışıyorsa yeniden başlatmana gerek yok; en geç bir dakikada devreye girer.')
+    return 0
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     for s in (sys.stdout, sys.stderr):
@@ -278,12 +434,16 @@ def main(argv=None):
     ap.add_argument('--durdur', action='store_true')
     ap.add_argument('--yeni-kod', dest='renew', action='store_true')
     ap.add_argument('--kod', action='store_true')
+    ap.add_argument('--telegram', action='store_true')
+    ap.add_argument('--telegram-kapat', dest='telegram_off', action='store_true')
     a = ap.parse_args(argv)
 
     if a.durdur:
         return request_stop(a.data)
     if a.keep_alive:
         return keep_alive(argv)
+    if a.telegram or a.telegram_off:
+        return setup_telegram(a.data, off=a.telegram_off)
     if a.renew or a.kod:
         token = read_or_create_token(a.data, renew=a.renew)
         print(('Yeni erişim kodu: ' if a.renew else 'Erişim kodu: ') + token)
@@ -297,16 +457,23 @@ def main(argv=None):
     first = not os.path.exists(os.path.join(a.data, 'erisim_kodu.txt'))
     token = read_or_create_token(a.data)
     store = Store(os.path.join(a.data, 'kumbara.db'))
+    photos_dir = os.path.join(a.data, 'photos')
+    telegram = hatirlatma.Telegram(a.data, lambda: store.load_tables(hatirlatma.TABLES), token, log=log)
     stop_file = os.path.join(a.data, 'DURDUR')
     if os.path.exists(stop_file):
         os.remove(stop_file)
     try:
-        httpd = ThreadingHTTPServer((a.host, a.port), make_handler(store, token, a.origin))
+        httpd = ThreadingHTTPServer((a.host, a.port), make_handler(store, token, a.origin, photos_dir, telegram))
     except OSError as e:
         log(f'{a.port} portu açılamadı: {e}. Sunucu zaten çalışıyor olabilir.')
         return 2
     httpd.daemon_threads = True
     threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    stop = threading.Event()
+    threading.Thread(target=telegram.run, args=(stop,), daemon=True).start()
+    threading.Thread(target=maintenance, args=(store, photos_dir, stop), daemon=True).start()
+    if telegram.status()['configured']:
+        log(f'Telegram hatırlatmaları açık (@{telegram.status()["bot"]})')
     log(f'Kumbara eşitleme sunucusu http://{a.host}:{a.port} adresinde çalışıyor. {store.info()["records"]} kayıt var.')
     if first:
         log(f'Erişim kodu oluşturuldu: {token}  (data\\erisim_kodu.txt dosyasında da yazılı)')
@@ -314,8 +481,10 @@ def main(argv=None):
         while not os.path.exists(stop_file):
             time.sleep(1)
     except KeyboardInterrupt:
+        stop.set()
         httpd.shutdown()
         return 2
+    stop.set()
     os.remove(stop_file)
     httpd.shutdown()
     log('Durdurma isteğiyle kapandı')

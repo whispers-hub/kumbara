@@ -18,6 +18,9 @@ import { cx, sum } from '../lib/util'
 import { isStandalone } from '../lib/install'
 import { Card, CatBadge, Donut, EmptyState, MonthSwitcher, ProgressBar, ScreenHeader } from '../components/ui'
 import { EntryRow } from '../components/EntryRow'
+import { LimitMeter } from '../components/LimitMeter'
+import { GoalRow } from './Goals'
+import { goalPlan, sortGoals } from '../lib/goals'
 
 const DAY_MS = 86_400_000
 
@@ -37,6 +40,7 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
   const paid = useLiveQuery(() => db.transactions.where('recurringMonth').equals(month).toArray(), [month])
   const paidNext = useLiveQuery(() => db.transactions.where('recurringMonth').equals(addMonths(month, 1)).toArray(), [month])
   const debts = useLiveQuery(() => db.debts.toArray(), [])
+  const goals = useLiveQuery(() => db.goals.toArray(), [])
   const recordCount = useLiveQuery(async () => (await db.transactions.count()) + (await db.installments.count()), [])
   const cardStatuses = useCardStatuses(accounts, todayStr())
 
@@ -51,7 +55,7 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
       right={<MonthSwitcher month={month} onChange={setMonth} />}
     />
   )
-  if (!entries || !prevEntries || !recurring || !paid || !paidNext || !debts || recordCount === undefined || !cardStatuses) return header
+  if (!entries || !prevEntries || !recurring || !paid || !paidNext || !debts || !goals || recordCount === undefined || !cardStatuses) return header
 
   const s = summarize(entries)
   const prev = summarize(prevEntries)
@@ -85,6 +89,7 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
   const cardRows = (month === cur ? cardStatuses : [])
     .map((c) => ({ ...c, unpaid: c.closedTotal > 0 && !settings[paidKey(c.acc, c.closed)] }))
     .filter((c) => c.unpaid || c.openTotal > 0)
+  const limitCards = month === cur ? cardStatuses.filter((c) => c.limit) : []
   const cardSpend = (id: string) => sum(entries.filter((e) => e.accountId === id && e.type === 'expense').map((e) => e.amount))
 
   const catRows = categories
@@ -98,6 +103,7 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
 
   const debtSum = debtTotals(debts)
   const debtLate = debts.some((d) => isOverdue(d, today))
+  const activeGoals = month === cur ? sortGoals(goals, today).filter((g) => !goalPlan(g, today).done) : []
 
   const lastBackup = typeof settings.lastBackupAt === 'number' ? settings.lastBackupAt : 0
   const showBackup = recordCount >= 15 && Date.now() - lastBackup > 30 * DAY_MS
@@ -335,6 +341,23 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
         )}
 
 
+        {limitCards.length > 0 && (
+          <Card title="Kart limitleri" padded={false}>
+            {limitCards.map((c) => (
+              <button key={c.acc.id} type="button" onClick={() => openStatement(c.acc.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-surface-2">
+                <span className="grid size-10 shrink-0 place-items-center rounded-full bg-surface-2 text-muted">
+                  <CreditCard size={20} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-medium">{c.acc.name}</span>
+                  <LimitMeter use={c.limit!} className="mt-1" />
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-muted" />
+              </button>
+            ))}
+          </Card>
+        )}
+
         {month === cur && (debtSum.lent > 0 || debtSum.borrowed > 0) && (
           <button type="button" onClick={() => goTab('more', 'debts')} className="flex w-full items-center gap-3 rounded-2xl border border-line/60 bg-surface p-4 text-left transition active:scale-[.99]">
             <span className="grid size-10 shrink-0 place-items-center rounded-full bg-primary/10 text-primary">
@@ -360,6 +383,22 @@ export function Summary({ month, setMonth }: { month: string; setMonth: (m: stri
             </span>
             <ChevronRight size={18} className="shrink-0 text-muted" />
           </button>
+        )}
+
+        {activeGoals.length > 0 && (
+          <Card
+            title="Birikim hedefleri"
+            padded={false}
+            action={
+              <button type="button" onClick={() => goTab('more', 'goals')} className="text-sm font-semibold text-primary">
+                Tümü
+              </button>
+            }
+          >
+            {activeGoals.slice(0, 3).map((g) => (
+              <GoalRow key={g.id} goal={g} plan={goalPlan(g, today)} onClick={() => goTab('more', 'goals')} />
+            ))}
+          </Card>
         )}
 
         <Card

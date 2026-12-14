@@ -4,6 +4,7 @@ import { ActionsContext, type Actions, type AddInit, type MoreView, type Tab } f
 import { currentMonth } from './lib/dates'
 import { useAutoRecurring } from './lib/hooks'
 import { takeInviteFromUrl, useSyncLoop } from './lib/sync'
+import { prunePhotos } from './lib/photos'
 import { cx } from './lib/util'
 import { Summary } from './screens/Summary'
 import { Transactions } from './screens/Transactions'
@@ -66,6 +67,12 @@ export default function App() {
   }, [actions])
 
   useSyncLoop()
+
+  // Silinen kayıtların (eşinin sildikleri dahil) fotoğrafları açılıştan biraz sonra temizlenir.
+  useEffect(() => {
+    const t = setTimeout(() => void prunePhotos(), 8000)
+    return () => clearTimeout(t)
+  }, [])
 
   useAutoRecurring((titles) =>
     actions.toast(titles.length === 1 ? `${titles[0]} otomatik kaydedildi` : `${titles.length} düzenli kayıt otomatik eklendi`),

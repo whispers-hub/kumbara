@@ -77,6 +77,10 @@ export function BackupPage({ onBack }: { onBack: () => void }) {
           Telefon değişir, kaybolur ya da tarayıcı verileri silinirse kayıtlar da gider. Ayda bir yedek alıp Google Drive’a veya kendine WhatsApp’tan
           göndermen yeterli.
         </p>
+        <p className="mt-2 text-xs text-muted">
+          Fiş fotoğrafları yedek dosyasına girmez (dosya küçük kalsın diye).{' '}
+          {getConfig() ? 'Eşitleme açıkken sunucuda da durur.' : 'Yalnızca bu telefonda durur.'}
+        </p>
         {counts && (
           <div className="mt-3 text-xs text-muted">
             {counts.tx} kayıt · {counts.inst} taksit · {counts.rec} düzenli ödeme

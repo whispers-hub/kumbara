@@ -21,6 +21,8 @@ export interface Account {
   order: number
   cutoffDay?: number
   dueDay?: number
+  /** Kredi kartı limiti (kuruş); kullanılabilir limit ve doluluk buna göre hesaplanır */
+  limit?: number
   hidden?: boolean
 }
 
@@ -38,6 +40,8 @@ export interface Transaction {
   recurringId?: string
   /** YYYY-MM: bu kaydın karşıladığı düzenli ödeme ayı */
   recurringMonth?: string
+  /** Fiş/fatura fotoğrafının kimliği (fotoğrafın kendisi `photos` tablosunda) */
+  photo?: string
 }
 
 /** Taksitler tek bir plan olarak saklanır; aylık tutarlar tarihten hesaplanır. */
@@ -103,6 +107,25 @@ export interface Debt {
   due?: string
   note: string
   payments: DebtPayment[]
+  createdAt: number
+}
+
+export interface GoalMove {
+  id: string
+  /** Artı: birikime eklenen, eksi: birikimden çekilen */
+  amount: number
+  /** YYYY-MM-DD */
+  date: string
+}
+
+/** Birikim hedefi (tatil fonu gibi); aylık gelir-gideri etkilemez. */
+export interface Goal {
+  id: string
+  title: string
+  target: number
+  /** Hedef tarih, YYYY-MM-DD */
+  due?: string
+  moves: GoalMove[]
   createdAt: number
 }
 

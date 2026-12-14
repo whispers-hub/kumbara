@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { BarChart3, BellRing, ChevronRight, CloudCog, CreditCard, Download, HandCoins, Repeat, Smartphone, Star, Tags, Trash2, Users, type LucideIcon } from 'lucide-react'
+import { BarChart3, BellRing, ChevronRight, CloudCog, CreditCard, Download, HandCoins, Repeat, Smartphone, Star, Tags, Target, Trash2, Users, type LucideIcon } from 'lucide-react'
 import { db, setSetting } from '../db'
 import { useData } from '../data'
 import { useActions, type MoreView } from '../actions'
@@ -14,6 +14,7 @@ import { TemplatesPage } from './settings/TemplatesPage'
 import { CalendarPage } from './settings/CalendarPage'
 import { ReportsPage } from './Reports'
 import { DebtsPage } from './Debts'
+import { GoalsPage } from './Goals'
 import { SyncPage } from './settings/SyncPage'
 import { getConfig, useSyncStatus } from '../lib/sync'
 import { VERSION } from '../version'
@@ -25,11 +26,13 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
   const syncOn = !!getConfig()
 
   async function wipe() {
-    await db.transaction('rw', [db.transactions, db.installments, db.recurring, db.debts], async () => {
+    await db.transaction('rw', [db.transactions, db.installments, db.recurring, db.debts, db.goals, db.photos], async () => {
       await db.transactions.clear()
       await db.installments.clear()
       await db.recurring.clear()
       await db.debts.clear()
+      await db.goals.clear()
+      await db.photos.clear()
     })
     toast('Tüm kayıtlar silindi')
   }
@@ -40,6 +43,7 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
       <div className="mx-auto max-w-md space-y-4 px-4 pb-32 pt-1">
         <Group>
           <Row icon={BarChart3} label="Raporlar" hint="12 aylık gelir-gider, nereye gidiyor" onClick={() => setView('reports')} />
+          <Row icon={Target} label="Birikim hedefleri" hint="Tatil fonu gibi; ayda ne kadar ayırmalı" onClick={() => setView('goals')} />
           <Row icon={HandCoins} label="Borç ve alacak" hint="Kime ne verdin, kimden ne aldın" onClick={() => setView('debts')} />
         </Group>
         <Group>
@@ -60,7 +64,7 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
         <Group>
           <ConfirmButton
             onConfirm={() => void wipe()}
-            confirm={syncOn ? 'Emin misin? Eşinin telefonundan da silinir' : 'Emin misin? Kayıtlar, taksitler, düzenli ödemeler ve borç-alacak silinir'}
+            confirm={syncOn ? 'Emin misin? Eşinin telefonundan da silinir' : 'Emin misin? Kayıtlar, taksitler, düzenli ödemeler, borç-alacak ve birikimler silinir'}
             className="flex w-full items-center gap-3 px-4 py-3.5 text-left font-medium text-expense"
             armedClassName="bg-expense/10"
           >
@@ -74,6 +78,7 @@ export function More({ view, setView }: { view: MoreView | null; setView: (v: Mo
       </div>
 
       {view === 'reports' && <ReportsPage onBack={back} />}
+      {view === 'goals' && <GoalsPage onBack={back} />}
       {view === 'debts' && <DebtsPage onBack={back} />}
       {view === 'sync' && <SyncPage onBack={back} />}
       {view === 'recurring' && <RecurringPage onBack={back} />}
